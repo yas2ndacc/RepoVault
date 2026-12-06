@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Dependencies allowed to run install scripts (pnpm blocks all others by default).
+onlyBuiltDependencies:
+  - esbuild # platform binary used by wrangler
+  - workerd # local Cloudflare Workers runtime for `wrangler dev`
