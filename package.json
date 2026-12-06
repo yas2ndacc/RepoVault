@@ -15,7 +15,8 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "pnpm -r run typecheck && tsc -p scripts --noEmit",
-    "spike:github-app": "tsx scripts/spikes/github-app-repo-creation.ts"
+    "spike:github-app": "tsx scripts/spikes/github-app-repo-creation.ts",
+    "vectors": "tsx scripts/gen-vectors.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

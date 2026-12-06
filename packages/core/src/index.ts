@@ -1,15 +1,15 @@
 /**
- * @repovault/core — pure TypeScript vault core (no DOM).
- *
- * Phase 0 placeholder: only format identifiers. Crypto, the RVC1 codec, chunking and the
- * manifest merge land in Phase 1 (see SPEC.md §5, §7 and docs/FORMAT.md).
+ * @repovault/core — pure TypeScript vault core (no DOM). Runs in the page, Web Workers, the
+ * service worker and Node (tests). Byte format: docs/FORMAT.md.
  */
-
-/** Value of `vault.json#format`. */
-export const FORMAT_NAME = 'repovault';
-
-/** Value of `vault.json#version`. */
-export const FORMAT_VERSION = 1;
-
-/** ASCII magic at the start of every RVC1 chunk object. */
-export const RVC1_MAGIC = 'RVC1';
+export * from './constants';
+export * from './errors';
+export * from './bytes';
+export * from './crypto';
+export * from './keys';
+export * from './vault';
+export * from './rvc1';
+export * from './compression';
+export * from './file';
+export * from './thumbpack';
+export * from './manifest';
