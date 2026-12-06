@@ -338,3 +338,21 @@ describe('configuration guard', () => {
     expect((await app.request('/api/health', {}, { ...env, APP_ORIGIN: '' })).status).toBe(200);
   });
 });
+
+describe('pasted secrets with whitespace', () => {
+  it('are trimmed before use (no " Iv23…" client id or " https://…" redirect)', async () => {
+    const worker = (await import('../src/index')).default;
+    const padded = Object.fromEntries(
+      Object.entries(env).map(([k, v]) => [k, typeof v === 'string' ? ` ${v}\n` : v]),
+    );
+    const res = await worker.fetch(
+      new Request('http://x/api/auth/login'),
+      padded as never,
+      {} as never,
+    );
+    expect(res.status).toBe(302);
+    const loc = new URL(res.headers.get('location')!);
+    expect(loc.searchParams.get('client_id')).toBe(env.GITHUB_CLIENT_ID);
+    expect(loc.searchParams.get('redirect_uri')).toBe(`${env.APP_ORIGIN}/api/auth/callback`);
+  });
+});

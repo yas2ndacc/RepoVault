@@ -45,4 +45,13 @@ app.onError((err, c) => {
   return c.json({ error: 'internal_error' }, 500);
 });
 
-export default app;
+/** Secrets pasted with a stray space or newline would break redirects and Origin checks: trim. */
+export function trimEnv(env: Env): Env {
+  const out = { ...env } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(out)) if (typeof v === 'string') out[k] = v.trim();
+  return out as unknown as Env;
+}
+
+export default {
+  fetch: (req: Request, env: Env, ctx: ExecutionContext) => app.fetch(req, trimEnv(env), ctx),
+};
