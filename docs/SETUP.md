@@ -21,8 +21,10 @@ Callback URLs are per-app, and this keeps prod secrets off your laptop.
    (<https://github.com/settings/apps/new>).
 2. **GitHub App name:** `RepoVault Dev (<your-login>)`. Names are globally unique.
 3. **Homepage URL:** `http://localhost:5173`
-4. **Callback URL:** `http://localhost:8787/api/auth/callback`
-   (prod app: `https://repovault.<account>.workers.dev/api/auth/callback`)
+4. **Callback URLs** (click "Add Callback URL" for the second):
+   - `http://localhost:5173/api/auth/callback`: the app's sign-in (through the Vite proxy)
+   - `http://localhost:8787/api/auth/callback`: the Phase 0 spike
+     (prod app: only `https://repovault.<account>.workers.dev/api/auth/callback`)
 5. ☑ **Expire user authorization tokens**
 6. ☑ **Request user authorization (OAuth) during installation**
 7. ☐ Enable Device Flow (leave off)
@@ -49,8 +51,8 @@ cp apps/worker/.dev.vars.example apps/worker/.dev.vars
 openssl rand -base64 32     # → SESSION_COOKIE_KEY
 ```
 
-Fill in `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `SESSION_COOKIE_KEY`. Keep
-`APP_ORIGIN=http://localhost:5173`. Check `git status`: `.dev.vars` must **not** show up.
+Fill in `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_APP_SLUG` (from
+`https://github.com/apps/<slug>`) and `SESSION_COOKIE_KEY`. Keep `APP_ORIGIN=http://localhost:5173`. Check `git status`: `.dev.vars` must **not** show up.
 
 ## 4. Run the Phase 0 auth spike (needed before Phase 2)
 
@@ -77,7 +79,31 @@ was allowed. Afterwards **delete the `repovault-spike-*` repos** by hand
 pnpm dev     # Vite on :5173 (proxies /api → :8787) + wrangler dev on :8787
 ```
 
-Open <http://localhost:5173>.
+Open <http://localhost:5173> in **Chrome or Firefox**. The session cookies are `__Host-`/`Secure`;
+those browsers allow that on `http://localhost`, but Safari doesn't, so Safari only works on the
+deployed HTTPS origin.
+
+### Phase 2 manual acceptance test
+
+Use the test account. Start with no `repovault-*` repos on it (delete leftovers first).
+
+1. **Sign in:** click **Continue with GitHub** and approve. You land on `/app`.
+   - If the app isn't installed: click **Install on GitHub** and choose _Only select repositories_
+     (pick one small repo if GitHub insists), then **Install & Authorize**.
+2. **Create the vault:** go through the wizard. Use a strong passphrase (the meter must reach
+   _Good_), download the recovery key and retype the 4 characters.
+3. **Check GitHub:** two **private** repos now exist, `repovault-index` (`README.md`,
+   `vault.json`, `manifest/root.enc`) and `repovault-data-0001` (`README.md`). The commit messages
+   are `rv: init`. Open `vault.json`: no passphrase, only base64 blobs.
+4. **Lock / unlock:** click **Lock**, then unlock with the passphrase. Lock again and unlock with
+   the recovery key. Try a wrong passphrase: you should see a clean "not correct" message.
+5. **Auto-lock:** optional. Temporarily set `autoLockMinutes` to 1 in DevTools → Application →
+   Local Storage → `rv.settings.v1`, reload, unlock, and wait about 75 s without touching anything.
+6. **No token leaks:** in DevTools → Application, Local/Session Storage hold only
+   `rv.settings.v1`. Cookies hold only `__Host-rv_session` (HttpOnly). No URL in the history
+   contains `ghu_`/`ghr_`.
+7. **Sign out**, then sign in again in a **second browser** (or a private window). It goes straight
+   to _Unlock your vault_. Unlock with the passphrase.
 
 ## 6. Cloudflare (only for the production deploy, Phase 6, after approval)
 

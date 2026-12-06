@@ -5,7 +5,7 @@ GitHub repositories you own**. Sign in with GitHub, choose a vault passphrase, a
 encrypts, optionally compresses and chunks your files in the browser, then uploads them to its own
 private repos. GitHub only ever stores ciphertext.
 
-> **Status:** Phase 1 done (core crypto + byte format, [FORMAT.md](docs/FORMAT.md)). Next: Phase 2 (auth + vault setup). See [`SPEC.md`](SPEC.md) §12 for the roadmap.
+> **Status:** Phase 2 implemented (GitHub sign-in, vault setup, lock/unlock), awaiting the manual acceptance test in [SETUP.md](docs/SETUP.md). Next: Phase 3 (upload + gallery). See [`SPEC.md`](SPEC.md) §12 for the roadmap.
 
 ## Architecture
 

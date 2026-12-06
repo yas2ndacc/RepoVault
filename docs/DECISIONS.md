@@ -256,3 +256,53 @@ only "failure" was the over-strict refresh-lifetime assertion, which is now fixe
    the doc is complete ahead of the Phase 6 decryptor.
 9. **Dependencies:** `hash-wasm` 4.13.0 (Argon2id) and `fast-check` 4.10.3 (dev), pinned exactly.
    Both releases were > 7 days old when added.
+
+---
+
+## ADR-011 — Phase 2: auth BFF, sessions and vault setup
+
+**Status:** Implemented in Phase 2. The narrow-install spike re-run on 2026-12-06 (_Only select
+repositories_) passed 20/20: `repository_selection: selected`, and the repo the app created was
+added to the installation automatically (1 → 2). Zero-repo selection wasn't used (one repo was
+picked), so onboarding says "pick any small repo if GitHub insists".
+
+1. **Two sealed `__Host-` cookies, no server state.** `rv_oauth` (state + PKCE verifier,
+   10 min, `SameSite=Lax` so it survives the top-level return from github.com) and `rv_session`
+   (tokens + login, `SameSite=Strict`, HttpOnly, Max-Age = refresh-token lifetime). Both are
+   AES-256-GCM with `SESSION_COOKIE_KEY`. The AAD is the cookie's purpose, so one can't be replayed
+   as the other.
+2. **Separate `/api/auth/install`.** Plain authorize doesn't install the app, so the SPA checks
+   `GET /user/installations` (a user token only sees its own app's installations) and offers an
+   install link. The install URL carries our `state`. Install callbacks have no PKCE (GitHub doesn't
+   support it there, see ADR-009), so they're bound by `state` only. An install started on
+   github.com without our state restarts `/login` instead of exchanging an unbound code.
+3. **Redirect URI** = `${APP_ORIGIN}/api/auth/callback`. In dev that's `localhost:5173` through
+   the Vite proxy, so cookies and Origin checks behave exactly as in prod (single origin).
+4. **`POST /api/auth/token`** requires `Origin == APP_ORIGIN` and `X-RV-CSRF: 1`. It refreshes
+   below 5 min remaining. `bad_refresh_token` → **409 retry** with the cookie untouched (another tab
+   rotated it). GitHub 5xx or a network error → 503, keeping the session. Other errors → 401 and the
+   cookie is cleared.
+5. **SPA token handling:** memory only (`Session`). Cross-tab serialization with `navigator.locks`.
+   The Octokit request hook asks for a fresh token once on any 401 and retries.
+6. **Setup ordering:** keys and the recovery key are generated locally first. Nothing reaches
+   GitHub until the recovery key is confirmed. Repos are created idempotently. `vault.json` is
+   written **last** in one commit with `README.md` + `manifest/root.enc`, so its presence means
+   "setup complete". A retry that finds our own `vault.json` (same `keyCheck`) counts as success; a
+   different one → `AlreadySetUpError` → unlock screen.
+7. **"Repo exists but invisible"** (select-repos install not covering it) shows up as a 422 "name
+   already exists" on create. That becomes `NoAccessError` → a "Grant RepoVault access" screen.
+8. **Argon2id runs in a Web Worker.** The non-extractable DEK returns by structured clone. Raw key
+   bytes never leave the worker.
+9. **Local settings** (repo prefix, auto-lock minutes) live in `localStorage`. They're non-secret,
+   and a test enforces that no other module touches web storage or `document.cookie`.
+10. **Build guard:** `pnpm build` ends with `scripts/check-bundle.ts`. It fails on GitHub
+    token patterns, secret env names, a 40-hex `client_secret` value, or any value from the local
+    `.dev.vars`. (Octokit's own `client_secret=[REDACTED]` redaction code is expected.)
+11. **Dependencies added (exact pins, ≥ 7 days old):** react-router 8.5.3, zustand 5.1.0,
+    lucide-react 1.84.0, @zxcvbn-ts/{core 4.3.0, language-common 4.2.0, language-en 4.1.2}
+    (lazy-loaded), @octokit/core 7.0.8, plugin-throttling 11.0.5, plugin-retry 8.1.1. Main bundle:
+    **113 KB gzip** (budget 250 KB). The zxcvbn dictionaries (~850 KB gzip) load only on the setup
+    passphrase step.
+12. **Known gap:** two devices running setup at the same moment can race between the
+    `vault.json` check and the commit. The window is seconds and a human is in the loop. A guarded
+    ref update would close it if it ever matters.
