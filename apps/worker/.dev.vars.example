@@ -1,6 +1,8 @@
 # Copy to .dev.vars (gitignored) for `wrangler dev`. Never commit real values.
 GITHUB_CLIENT_ID=Iv23li_replace_me
 GITHUB_CLIENT_SECRET=replace_me
+# From https://github.com/apps/<slug> (not secret)
+GITHUB_APP_SLUG=replace_me
 # 32 random bytes, base64:  openssl rand -base64 32
 SESSION_COOKIE_KEY=replace_me
 APP_ORIGIN=http://localhost:5173

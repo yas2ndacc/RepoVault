@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
+import { auth } from './auth';
 import type { Env } from './env';
 
 /**
- * Auth BFF. Phase 0 exposes only a health check; the OAuth routes from SPEC §4.2
- * (/api/auth/login, /callback, /token, /logout) are implemented in Phase 2.
+ * Auth BFF (SPEC §4.2): /api/auth/{login,install,callback,token,logout} plus a health check.
  *
  * This Worker never sees vault data: file bytes go browser ↔ api.github.com directly.
  */
@@ -17,6 +17,7 @@ app.use('*', async (c, next) => {
 });
 
 app.get('/health', (c) => c.json({ ok: true }));
+app.route('/auth', auth);
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
