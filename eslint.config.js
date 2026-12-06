@@ -35,6 +35,11 @@ export default tseslint.config(
     rules: reactHooks.configs.recommended.rules,
   },
   {
+    // Tests index into fixtures they just built; `!` is clearer there than defensive branches.
+    files: ['**/test/**/*.ts'],
+    rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
+  },
+  {
     files: ['scripts/**/*.ts', '**/*.config.{js,ts}', 'eslint.config.js'],
     languageOptions: { globals: globals.node },
   },

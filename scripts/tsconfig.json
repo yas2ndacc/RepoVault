@@ -1,5 +1,6 @@
 {
   "extends": "../tsconfig.base.json",
-  "compilerOptions": { "types": ["node"] },
+  // DOM lib supplies WebCrypto/Blob types for core sources imported by gen-vectors.ts.
+  "compilerOptions": { "lib": ["ES2023", "DOM"], "types": ["node"] },
   "include": ["**/*.ts"]
 }

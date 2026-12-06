@@ -1,5 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "types": [] },
+  // WebWorker lib: WebCrypto, Blob, CompressionStream, TextEncoder, without DOM (SPEC §10).
+  "compilerOptions": { "lib": ["ES2023", "WebWorker"], "types": [] },
   "include": ["src", "test"]
 }
