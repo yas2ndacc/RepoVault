@@ -285,7 +285,7 @@ picked), so onboarding says "pick any small repo if GitHub insists".
 5. **SPA token handling:** memory only (`Session`). Cross-tab serialization with `navigator.locks`.
    The Octokit request hook asks for a fresh token once on any 401 and retries.
 6. **Setup ordering:** keys and the recovery key are generated locally first. Nothing reaches
-   GitHub until the recovery key is confirmed. Repos are created idempotently. `vault.json` is
+   GitHub until the recovery key is saved (see ADR-012 §1). Repos are created idempotently. `vault.json` is
    written **last** in one commit with `README.md` + `manifest/root.enc`, so its presence means
    "setup complete". A retry that finds our own `vault.json` (same `keyCheck`) counts as success; a
    different one → `AlreadySetUpError` → unlock screen.
@@ -306,3 +306,62 @@ picked), so onboarding says "pick any small repo if GitHub insists".
 12. **Known gap:** two devices running setup at the same moment can race between the
     `vault.json` check and the commit. The window is seconds and a human is in the loop. A guarded
     ref update would close it if it ever matters.
+
+## ADR-012 — Phase 3: upload pipeline, manifest commits and gallery
+
+1. **Recovery-key retype step removed (deviation from SPEC §4.3, at the user's request).** The
+   "type characters N and M" check felt unintuitive. The wizard is now intro → passphrase →
+   recovery key → create. The create button is still disabled until the key has been
+   **downloaded or copied**, and the page says plainly that it is the only way back in.
+2. **Manifest store.** It holds the decrypted root and partitions in memory while the vault is unlocked.
+   Edits apply to the local view at once and are batched into one commit per flush. Every commit
+   is built on the current head through `commitTree`. The build step reads the remote root at
+   that head, merges any remote partition that changed (the core merge is a join with sticky
+   tombstones), applies our entries, re-seals only the partitions it touched, and applies root
+   edits (shard `bytesUsed`, albums) as **functions over the merged root**. A counter therefore
+   adds once, even after a non-fast-forward retry. A failed commit leaves the edit visible and
+   queued, and the next edit retries it. Two tabs uploading at once both end up in the manifest
+   (tested against FakeGitHub with a forced race).
+3. **LWW across clock skew.** Library edits set `updatedAt = max(now, previous + 1 ms)`, so an edit
+   from a device whose clock is behind still wins over the version it edited. Wall-clock fields
+   (`deletedAt`, `purgedAt`) keep the real time.
+4. **Upload order (SPEC §6.3.6).** Per batch and shard, chunk blobs are created first, then one
+   thumbnail pack. Next comes **one data-repo commit**, and only then the manifest edit. A crash
+   leaves unreferenced objects (fsck, Phase 4) and never a dangling entry. The batch flushes at 20
+   files, 64 MiB stored or 30 s, or when the queue drains.
+5. **Concurrency:** 4 files and 3 chunks per file in flight. The worker pool has
+   clamp(cores − 1, 1, 4) Comlink workers doing streaming SHA-256 (hash-wasm, 4 MiB slices), EXIF
+   (exifr lite), thumbnails and chunk encryption. Writes go through the per-tab `RateBudget`
+   (70/min, 450/h). Its waits show in the upload panel. **The budget is per tab, not shared
+   across tabs.** Two tabs uploading at once could exceed it, and GitHub's own secondary limits
+   plus the throttling plugin are the backstop.
+6. **Resume is file-level.** IndexedDB keeps job records holding only
+   `sha256(name‖size‖lastModified)`. After a reload the panel reports "N files didn't finish;
+   select them again". Re-selected files that were already committed are skipped by content-hash
+   dedupe. Chunk-level resume isn't worth the bookkeeping at 8 MiB chunks.
+7. **Compression:** files chosen for compression use **gzip** until zstd lands in Phase 5. The
+   policy still comes from `compressionPolicy`, the alg is recorded per file, and the ≥ 5 % rule
+   is applied per chunk. The format already allows both.
+8. **Thumbnails:** 400 px; a 1600 px preview only for images > 2 MB and > 1600 px. They're WebP
+   via `OffscreenCanvas`, with JPEG where WebP encoding is missing (Safari), and use EXIF
+   orientation. Video posters are taken on the main thread (they need `<video>`) at min(1 s, 10 %)
+   and encoded in a worker. **HEIC:** only Safari decodes it natively. Elsewhere HEIC originals
+   upload fine but get **no thumbnail** until a decoder (libheif-js, LGPL-3.0, ~1.4 MB WASM,
+   lazy) is approved.
+9. **Local cache:** IndexedDB `rv-<login>-<prefix>` holds **encrypted** partitions, packs and chunks
+   keyed by blob SHA. It's an LRU capped at 500 MB, and objects over cap/4 aren't cached. Decrypted
+   data exists only as in-memory `blob:` URLs: an LRU of 400 that is revoked on lock.
+10. **Deletes:** trash sets `deletedAt`. Items older than 30 days are purged on unlock, best
+    effort. A purge removes the chunk paths from the shard tree first, then writes a tombstone with
+    the name and layout stripped. Space comes back only after "Reclaim space" (Phase 4, git
+    history). Thumbnail packs are shared per batch and stay until then.
+11. **Read path:** the lightbox shows the preview or thumbnail at once and the original on zoom.
+    Small images without a preview load the original directly. Videos and audio decrypt
+    whole-file into a `blob:` URL; streaming playback (MSE / Service Worker) is Phase 4.
+12. **Dependencies added (exact pins):** idb 8.0.4, @tanstack/react-virtual 3.14.29, comlink 4.4.2,
+    exifr 7.1.3 (lite build, worker only), hash-wasm 4.13.0 (already used by core). Main bundle:
+    **141 KB gzip**; the media worker is a separate 74 KB chunk.
+13. **Core fix:** `fromB64` validated with a repeated-group regex, which overflowed V8's stack on
+    inputs of several MB. It surfaced when FakeGitHub decoded an 8 MiB blob upload; production reads
+    blobs raw, but any large base64 read would have hit it. It's now a linear
+    check, with a 12 MiB regression test.

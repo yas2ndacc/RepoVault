@@ -91,7 +91,7 @@ Use the test account. Start with no `repovault-*` repos on it (delete leftovers 
    - If the app isn't installed: click **Install on GitHub** and choose _Only select repositories_
      (pick one small repo if GitHub insists), then **Install & Authorize**.
 2. **Create the vault:** go through the wizard. Use a strong passphrase (the meter must reach
-   _Good_), download the recovery key and retype the 4 characters.
+   _Good_), then download or copy the recovery key (the create button unlocks after that).
 3. **Check GitHub:** two **private** repos now exist, `repovault-index` (`README.md`,
    `vault.json`, `manifest/root.enc`) and `repovault-data-0001` (`README.md`). The commit messages
    are `rv: init`. Open `vault.json`: no passphrase, only base64 blobs.
@@ -104,6 +104,36 @@ Use the test account. Start with no `repovault-*` repos on it (delete leftovers 
    contains `ghu_`/`ghr_`.
 7. **Sign out**, then sign in again in a **second browser** (or a private window). It goes straight
    to _Unlock your vault_. Unlock with the passphrase.
+
+### Phase 3 manual acceptance test
+
+Have a mixed folder ready: ~30 photos (some portrait, some > 2 MB), a short video, a PDF, a CSV
+or text file, and if you have one, an iPhone HEIC.
+
+1. **Upload:** unlock, then drag the folder's files onto the page (or click **Upload**). The panel
+   shows progress, an ETA, and "compression saved …" for text-like files. Click **Pause**: progress
+   stops. Click **Resume**: it continues.
+2. **Check GitHub:** `repovault-data-0001` gains a few `rv: add N objects` commits containing only
+   random paths under `c/` and `t/`. There are no file names anywhere. `repovault-index` gains
+   `manifest/files/YYYY-MM.enc` and an updated `root.enc`.
+3. **Gallery:** photos are grouped by the month they were **taken** (EXIF), with portrait photos
+   upright. Search a file name and filter by type. The video tile shows its duration.
+4. **Lightbox:** open a large photo (preview appears quickly) and click it or 🔍 for the original.
+   Use the arrow keys to move between photos. Play the video. Download the PDF and check it opens.
+5. **Dedupe:** upload the same files again. They show "Already in vault" and nothing new is
+   committed.
+6. **Favorites / albums / trash:** heart a photo, create an album and add a few photos to it.
+   Trash a photo, then restore it. Trash another and use **Delete forever**: its `c/…` object
+   disappears from the data repo's tree.
+7. **Another device:** lock, then sign in from a second browser and unlock. Everything above,
+   including albums and favorites, is there.
+8. **Two tabs:** open two tabs, unlock both, and upload different files in each at the same time.
+   After both finish, reload: every file is present.
+9. **Resume:** start a big upload and reload the tab midway (confirm the "leave site?" prompt).
+   After unlocking, the panel says some files didn't finish. Select the same files again: the saved
+   ones are skipped and the rest upload.
+10. **HEIC (Chrome/Firefox):** it uploads and downloads fine but shows a placeholder tile (see
+    ADR-012 §8).
 
 ## 6. Cloudflare (only for the production deploy, Phase 6, after approval)
 
