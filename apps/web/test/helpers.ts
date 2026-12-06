@@ -25,3 +25,42 @@ export function quickCreate(passphrase = PASS): Promise<CreatedVault> {
 }
 
 export const testKdf: KdfRunner = { create: quickCreate, unlock: inlineKdf.unlock };
+
+import type { FileEntry } from '@repovault/core';
+import { MemoryBlobCache } from '../src/vault/cache';
+import { ManifestStore } from '../src/vault/manifest-store';
+import { setupVault } from '../src/vault/service';
+
+export const LOC = { owner: 'octo', prefix: 'repovault' };
+
+/** A set-up vault on a fake GitHub, plus a way to open more "tabs" on it. */
+export async function freshVault() {
+  const { gh, client } = fakeClient();
+  const created = await quickCreate();
+  await setupVault(client, LOC, created);
+  const open = async (cache = new MemoryBlobCache()) =>
+    ManifestStore.load(client, LOC, created.unlocked, cache);
+  return { gh, client, created, open };
+}
+
+let n = 0;
+export function entry(over: Partial<FileEntry> = {}): FileEntry {
+  n++;
+  const id = n.toString(16).padStart(32, '0');
+  return {
+    id,
+    name: `IMG_${n}.jpg`,
+    mime: 'image/jpeg',
+    kind: 'image',
+    size: 1000 + n,
+    sha256: n.toString(16).padStart(64, '0'),
+    uploadedAt: '2026-12-06T10:00:00.000Z',
+    updatedAt: '2026-12-06T10:00:00.000Z',
+    albumIds: [],
+    favorite: false,
+    transform: { compression: 'none' },
+    chunkSize: 8388608,
+    chunks: [],
+    ...over,
+  };
+}

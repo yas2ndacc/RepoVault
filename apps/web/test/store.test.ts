@@ -1,7 +1,9 @@
 import { WrongKeyError } from '@repovault/core';
 import { describe, expect, it } from 'vitest';
 import { Session } from '../src/lib/session';
-import { createAppStore } from '../src/store';
+import { type Deps, createAppStore } from '../src/store';
+import { MemoryBlobCache, MemoryJobStore } from '../src/vault/cache';
+import { encryptChunk, sha256File } from '../src/vault/media';
 import { PASS, fakeClient, testKdf } from './helpers';
 
 function setup(sessionStatus = 200) {
@@ -16,7 +18,7 @@ function setup(sessionStatus = 200) {
       }),
       { status: sessionStatus },
     )) as typeof fetch;
-  const store = createAppStore({ session: new Session(fetchImpl), gh: client, kdf: testKdf });
+  const store = createAppStore(testDeps(new Session(fetchImpl), client));
   return { gh, store };
 }
 
@@ -36,10 +38,10 @@ describe('app store', () => {
     const created = await testKdf.create(PASS);
     await store.getState().completeSetup(created);
     expect(store.getState().phase).toBe('unlocked');
-    expect(store.getState().root?.shards).toHaveLength(1);
+    expect(store.getState().lib?.manifest.getRoot().shards).toHaveLength(1);
 
     store.getState().lock();
-    expect(store.getState()).toMatchObject({ phase: 'locked', unlocked: null, root: null });
+    expect(store.getState()).toMatchObject({ phase: 'locked', lib: null });
 
     await expect(
       store.getState().unlock({ kind: 'passphrase', value: 'wrong' }),
@@ -52,7 +54,7 @@ describe('app store', () => {
     await store.getState().logout();
     expect(store.getState()).toMatchObject({
       phase: 'signed-out',
-      unlocked: null,
+      lib: null,
       user: null,
       vault: null,
     });
@@ -62,21 +64,22 @@ describe('app store', () => {
     const { gh, store } = setup();
     await store.getState().init();
     await store.getState().completeSetup(await testKdf.create(PASS));
-    const other = createAppStore({
-      session: new Session(
-        (async () =>
-          new Response(
-            JSON.stringify({
-              access_token: 'ghu_test',
-              expires_at: Date.now() + 3_600_000,
-              login: 'octo',
-              avatar_url: '',
-            }),
-          )) as typeof fetch,
+    const other = createAppStore(
+      testDeps(
+        new Session(
+          (async () =>
+            new Response(
+              JSON.stringify({
+                access_token: 'ghu_test',
+                expires_at: Date.now() + 3_600_000,
+                login: 'octo',
+                avatar_url: '',
+              }),
+            )) as typeof fetch,
+        ),
+        fakeClientFrom(gh),
       ),
-      gh: fakeClientFrom(gh),
-      kdf: testKdf,
-    });
+    );
     await other.getState().init();
     expect(other.getState().phase).toBe('locked');
     await other.getState().unlock({ kind: 'passphrase', value: PASS });
@@ -109,4 +112,22 @@ function fakeClientFrom(gh: FakeGitHub) {
     resilience: false,
     token: { get: async () => 'ghu_test', refresh: async () => 'ghu_test' },
   });
+}
+
+function testDeps(session: Session, gh: GitHubClient): Deps {
+  const mem = new MemoryBlobCache();
+  const jobs = new MemoryJobStore();
+  const storage = Object.assign(mem, {
+    pending: () => jobs.pending(),
+    add: (f: string[]) => jobs.add(f),
+    remove: (f: string[]) => jobs.remove(f),
+  });
+  return {
+    session,
+    gh,
+    kdf: testKdf,
+    storage: () => storage,
+    workers: () => ({ sha256: sha256File, analyze: async () => ({}), encrypt: encryptChunk }),
+    events: { budgetWait: () => {} },
+  };
 }
