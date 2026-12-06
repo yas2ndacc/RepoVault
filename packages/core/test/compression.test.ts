@@ -43,3 +43,23 @@ describe('compression policy (SPEC §6.2)', () => {
     expect(worthCompressing(0, 20)).toBe(false);
   });
 });
+
+describe('makeZstdCodec', () => {
+  // A stand-in "zstd": gzip-free reversible transform, enough to test the wrapper's contract.
+  const fake = {
+    compress: (d: Uint8Array) => Uint8Array.from([...d].reverse()),
+    decompress: (d: Uint8Array) => {
+      if (d[0] === 0xee) throw new Error('bad frame');
+      return Uint8Array.from([...d].reverse());
+    },
+  };
+  it('round-trips and enforces the declared length', async () => {
+    const { makeZstdCodec } = await import('../src/compression');
+    const c = makeZstdCodec(fake);
+    expect(c.alg).toBe('zstd');
+    const data = new Uint8Array([1, 2, 3, 4]);
+    expect(await c.decompress(await c.compress(data), 4)).toEqual(data);
+    await expect(c.decompress(await c.compress(data), 5)).rejects.toThrow(/length mismatch/);
+    await expect(c.decompress(new Uint8Array([0xee]), 1)).rejects.toThrow(/corrupt/);
+  });
+});

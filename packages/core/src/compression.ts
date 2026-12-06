@@ -55,6 +55,33 @@ export const gzipCodec: Codec = {
   },
 };
 
+/** The two calls core needs from a zstd implementation (e.g. `@bokuweb/zstd-wasm`, initialised). */
+export interface ZstdLib {
+  compress(data: Uint8Array, level?: number): Uint8Array;
+  decompress(data: Uint8Array, opts?: { defaultHeapSize?: number }): Uint8Array;
+}
+
+/** zstd level for file chunks: a good ratio at worker-friendly speed on 8 MiB chunks. */
+export const ZSTD_LEVEL = 6;
+
+/** zstd behind the Codec interface. Core stays dependency-free; the app injects the WASM library. */
+export function makeZstdCodec(lib: ZstdLib, level = ZSTD_LEVEL): Codec {
+  return {
+    alg: 'zstd',
+    compress: async (data) => new Uint8Array(lib.compress(data, level)),
+    async decompress(data, expectedLength) {
+      let out: Uint8Array;
+      try {
+        out = lib.decompress(data, { defaultHeapSize: Math.max(1, expectedLength) });
+      } catch {
+        throw new IntegrityError('corrupt compressed data');
+      }
+      if (out.length !== expectedLength) throw new IntegrityError('decompressed length mismatch');
+      return new Uint8Array(out);
+    },
+  };
+}
+
 /** Keep compressed output only if it saves ≥ 5% (SPEC §6.2). */
 export function worthCompressing(originalLength: number, compressedLength: number): boolean {
   return compressedLength <= originalLength * (1 - MIN_COMPRESSION_SAVING);
