@@ -135,18 +135,106 @@ or text file, and if you have one, an iPhone HEIC.
 10. **HEIC (Chrome/Firefox):** it uploads and downloads fine but shows a placeholder tile (see
     ADR-012 §8).
 
-## 6. Cloudflare (only for the production deploy, Phase 6, after approval)
+### Phases 4–6 manual acceptance test
+
+1. **Video:** upload an MP4 of a few hundred MB. Open it: playback starts within seconds and
+   seeking works (Chrome, Firefox, Safari). Memory stays flat (Activity Monitor).
+2. **Big download:** open a large file and click **Download original**. It streams to disk.
+3. **HEIC in Chrome/Firefox:** an iPhone photo now shows a real thumbnail.
+4. **Compression:** upload a large CSV or JSON. The upload panel and Settings → Storage show real
+   savings. JPEG/MP4 show about 0%.
+5. **Space Saver:** Settings → Space Saver → turn on, then upload a JPEG. It's stored as `.avif`,
+   opens in all three browsers, and the panel shows the saving. Turn it off again.
+6. **Settings → Maintenance:** **Check now** reports "Everything is present". **Export .zip**
+   produces a zip whose `manifest.json` lists names and albums. **Reclaim space** after a
+   "Delete forever" leaves each repo with a single commit.
+7. **Security:** change the passphrase, lock, and unlock with the new one. Create a new recovery
+   key and unlock with it on another browser; the old key is rejected.
+8. **Offline decrypt:** clone your repos and run
+   `repovault-decrypt --vault repovault-index --data repovault-data-* --out restored`.
+9. **PWA:** browser menu → Install. The app opens standalone.
+
+## 6. Production deploy (Cloudflare + prod GitHub App)
+
+Everything here is done by **you**: it registers things on GitHub/Cloudflare and needs your
+logins. It takes about 15 minutes. Run commands from the repo root.
+
+### 6.1 Cloudflare account and login
 
 1. Create a free account at <https://dash.cloudflare.com/sign-up> and verify your email.
-2. `pnpm --filter @repovault/worker exec wrangler login`
-3. Register the **prod** GitHub App (§2 with the prod URLs, "Any account").
-4. Set the secrets (each command prompts for the value, so it never lands in shell history):
+2. In the dashboard open **Workers & Pages**. The first visit asks you to pick a
+   **workers.dev subdomain** (e.g. `yourname`). Your app origin will be
+   `https://repovault.<subdomain>.workers.dev`. Write it down as **ORIGIN**.
+3. Log in from the terminal (opens the browser):
    ```sh
-   cd apps/worker
-   pnpm exec wrangler secret put GITHUB_CLIENT_ID
-   pnpm exec wrangler secret put GITHUB_CLIENT_SECRET
-   pnpm exec wrangler secret put SESSION_COOKIE_KEY   # a NEW openssl rand -base64 32
-   pnpm exec wrangler secret put APP_ORIGIN           # https://repovault.<account>.workers.dev
+   pnpm --filter @repovault/worker exec wrangler login
+   pnpm --filter @repovault/worker exec wrangler whoami   # shows your account
    ```
-5. Deploy happens from CI with manual approval (set up in Phase 6). Don't run `wrangler deploy`
-   ad hoc.
+
+### 6.2 Register the production GitHub App
+
+Same as §2, with these differences:
+
+| Field                      | Value                                                                                           |
+| -------------------------- | ----------------------------------------------------------------------------------------------- |
+| GitHub App name            | `RepoVault` (or another free, unique name)                                                      |
+| Homepage URL               | ORIGIN                                                                                          |
+| Callback URL (only one)    | `ORIGIN/api/auth/callback`                                                                      |
+| Expire user tokens         | ☑                                                                                               |
+| Request OAuth on install   | ☑                                                                                               |
+| Webhook                    | ☐ Active                                                                                        |
+| Permissions                | Contents R/W, Metadata R, Repository creation R/W. **Nothing else** (remove Actions if present) |
+| Where can it be installed? | **Any account** (so others can use it)                                                          |
+
+Then copy the **Client ID**, **generate a client secret** and note the **slug** from
+`https://github.com/apps/<slug>`.
+
+### 6.3 First deploy, then secrets
+
+```sh
+pnpm deploy        # typecheck + tests + build + bundle scan + wrangler deploy
+```
+
+The Worker is now live but **fails closed** (`/api/auth/*` → "misconfigured") until its secrets
+exist. Set them. Each command prompts for the value, so nothing lands in shell history:
+
+```sh
+cd apps/worker
+pnpm exec wrangler secret put GITHUB_CLIENT_ID       # Iv23… from 6.2
+pnpm exec wrangler secret put GITHUB_CLIENT_SECRET   # from 6.2
+pnpm exec wrangler secret put GITHUB_APP_SLUG        # the slug from 6.2
+pnpm exec wrangler secret put APP_ORIGIN             # ORIGIN, no trailing slash
+openssl rand -base64 32 | pnpm exec wrangler secret put SESSION_COOKIE_KEY   # new key, never reuse dev's
+cd ../..
+```
+
+Secrets apply immediately, with no redeploy needed.
+
+### 6.4 Verify
+
+```sh
+curl -s ORIGIN/api/health                       # {"ok":true}
+curl -sI ORIGIN/ | grep -i content-security     # CSP present
+curl -s -o /dev/null -w "%{http_code}\n" ORIGIN/api/auth/login   # 302 (500 = a secret is missing)
+```
+
+Open ORIGIN in Chrome, Firefox and Safari, click **Continue with GitHub**, install the app with
+_Only select repositories_, create a vault, and run the acceptance lists above.
+
+### 6.5 Optional: deploy from GitHub Actions (with approval)
+
+1. Push this repo to GitHub (private is fine).
+2. Cloudflare → **My Profile → API Tokens → Create Token → "Edit Cloudflare Workers"** template,
+   limited to your account. Copy the token.
+3. GitHub repo → **Settings → Environments → New environment `production`** → ☑ Required
+   reviewers → add yourself.
+4. Under that environment add **secrets** `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+   (dashboard → Workers & Pages → right sidebar), and a **variable** `APP_ORIGIN` = ORIGIN.
+5. Actions → **Deploy** → Run workflow → approve. It runs every check, deploys and smoke-tests.
+
+### 6.6 Updating and rolling back
+
+- Update: `pnpm deploy` (or the Deploy workflow). Open tabs pick up the new version on their next
+  load. The SW updates itself.
+- Roll back: `pnpm --filter @repovault/worker exec wrangler rollback`.
+- Vault data is never touched by a deploy: it lives in each user's GitHub repos.

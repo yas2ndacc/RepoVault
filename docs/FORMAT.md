@@ -24,13 +24,13 @@ The repo prefix `repovault` is configurable at setup.
 
 ## 2. Primitives and labels
 
-| Use            | Primitive                                                                 |
-| -------------- | ------------------------------------------------------------------------- |
-| Symmetric AEAD | AES-256-GCM, 12-byte random nonce, 16-byte tag                            |
-| Key derivation | HKDF-SHA256, 32-byte output                                               |
-| Passphrase KDF | Argon2id (v1.3), 32-byte output                                           |
-| Content hash   | SHA-256 (dedupe only; stored inside the encrypted manifest)               |
-| Compression    | gzip (RFC 1952). zstd (RFC 8878) is reserved for file chunks from Phase 5 |
+| Use            | Primitive                                                              |
+| -------------- | ---------------------------------------------------------------------- |
+| Symmetric AEAD | AES-256-GCM, 12-byte random nonce, 16-byte tag                         |
+| Key derivation | HKDF-SHA256, 32-byte output                                            |
+| Passphrase KDF | Argon2id (v1.3), 32-byte output                                        |
+| Content hash   | SHA-256 (dedupe only; stored inside the encrypted manifest)            |
+| Compression    | gzip (RFC 1952); zstd (RFC 8878, level 6) for compressible file chunks |
 
 HKDF `info` labels (ASCII):
 
@@ -123,6 +123,11 @@ An empty file has one empty final chunk. `cs` defaults to 8 MiB (allowed 4–16 
 per file. Chunk _i_ holds plaintext `[i·cs, min(size, (i+1)·cs))`. Each chunk is compressed on its
 own, with the file's `transform.compression` algorithm. A chunk is stored compressed only if that
 saves ≥ 5%. The `compressed` flag records the per-chunk choice.
+
+**`sha256`** in a `FileEntry` is the SHA-256 of the file **as selected for upload** (used for
+dedupe). When `transform.lossy` is set (Space Saver), the stored bytes are a re-encoding
+(`lossy.to`), so their hash differs and readers must not verify it. `name`, `mime` and `size`
+describe the stored file.
 
 **Manifest objects.** Always one chunk (`index 0, total 1`). The payload is canonical JSON (§6),
 gzip-compressed when that saves ≥ 5%.

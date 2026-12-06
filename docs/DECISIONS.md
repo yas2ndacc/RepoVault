@@ -365,3 +365,61 @@ picked), so onboarding says "pick any small repo if GitHub insists".
     inputs of several MB. It surfaced when FakeGitHub decoded an 8 MiB blob upload; production reads
     blobs raw, but any large base64 read would have hit it. It's now a linear
     check, with a 12 MiB regression test.
+
+## ADR-013 — Phases 4–6: streaming, sharding, compression, Space Saver, ship
+
+1. **HEIC** (approved): libheif-js 1.23.5 (LGPL-3.0, used unmodified as a separate, lazily
+   loaded module). It's the emscripten glue plus a 1.4 MB `.wasm` served as its own asset. In a
+   module worker the glue can't fetch the wasm itself, so we pass `wasmBinary`. It's only used
+   when `createImageBitmap` can't decode the file. Tested with a HEIC made by macOS `sips`.
+2. **Shard rollover:** the uploader reserves bytes per in-flight file. When the open shard
+   can't fit a file, a serialized step creates `data-(n+1)` (idempotent, README first), seals
+   the old shard and adds the new one with a root edit. **A file never spans shards** (SPEC Phase
+   4 mentions spanning): a file larger than the cap gets an empty shard to itself. Simpler
+   bookkeeping, same space bounds.
+3. **Streaming (deviation from SPEC §9):** the SW doesn't receive keys. It forwards chunk
+   requests to the page, which decrypts them, so key material stays in one context and a locked
+   vault can't stream. Responses are capped at 2 chunks per 206; browsers request the rest.
+   Downloads use the same route with `Content-Disposition`, which gives flat memory in every
+   browser that has a SW. Without a controlling SW (first load, private modes), it falls back
+   to an in-memory blob.
+4. **PWA:** vite-plugin-pwa 2.0.0 in injectManifest mode, workbox 7.4.1, and auto-update (the SW
+   holds no state). Lazy codecs, wasm and password dictionaries are excluded from the precache.
+   Generated padlock icons, including a maskable one.
+5. **Reclaim space** = remove orphans, then `squashHistory` on every shard and the index: a
+   parentless commit of the current tree, force-pushed after re-checking the head hasn't moved.
+   GitHub's GC timing isn't controllable. Thumbnail packs whose files were all purged count as
+   orphans.
+6. **fsck** refreshes the manifest first (so another device's just-committed upload isn't
+   called an orphan), lists each shard's tree recursively, and reports missing or mismatched
+   references and unreferenced `c/` and `t/` objects. A truncated tree listing aborts with a clear
+   error.
+7. **Export:** client-zip 2.6.0 (MIT) streams a zip of decrypted chunks plus `manifest.json`.
+   It's saved via `showSaveFilePicker` (flat memory) or a blob fallback.
+8. **zstd:** `@bokuweb/zstd-wasm` **0.0.27** (published 2025-02; 0.0.28 was under 7 days old at
+   the check). Core stays dependency-free through an injected `ZstdLib` (`makeZstdCodec`, level
+   6). The app loads it lazily in the worker for writes and on the page for reads. gzip
+   remains readable.
+9. **Space Saver:** @jsquash/avif 2.1.1 (Apache-2.0), quality 65, speed 7. It's single-threaded,
+   because there's no COEP, so no SharedArrayBuffer. It applies to JPEG/PNG/HEIC only, and only if
+   the result saves ≥ 5%. The entry records `transform.lossy`; `sha256` stays the original's, so
+   re-uploading the original is a duplicate (FORMAT §4 clarified, no format change). Opt-in with
+   a confirm step and an explicit "originals are not kept" warning.
+10. **Key rotation** runs in the Argon2id worker. `vault.json` is written with a `keyCheck` guard,
+    so a stale tab can't overwrite a different vault.
+11. **Python decryptor** (`tools/decrypt-py`, v1.0.0): an independent implementation of FORMAT v1
+    with KDF bounds checks, structure checks (index/total/final), bounded decompression (gzip and
+    zstd), and sha256 verification except for lossy entries. It writes `.part` files, then renames
+    them. CI cross-compat: the app's own code builds a vault on FakeGitHub (zstd, 3 shards, empty
+    file, Unicode names, trash, purge, albums, Space Saver), dumps it as clones, and pytest
+    restores it with both the passphrase and the recovery key.
+12. **Production:** `workers_dev: true`, `preview_urls: false` (the callback URL is fixed), cache
+    headers (`sw.js` and `index.html` no-cache, `/assets/*` immutable), and HSTS. The Worker
+    fails closed with the _names_ of missing secrets on `/api/auth/*`. `pnpm deploy` runs local
+    checks plus `wrangler deploy`. `.github/workflows/deploy.yml` is manual (`workflow_dispatch`),
+    gated by the `production` environment, and ends with a smoke test.
+13. **Not done in v1:** Playwright e2e and axe/Lighthouse runs (no browser in this environment;
+    covered by the manual acceptance list). There's also no pinch-zoom library in the lightbox
+    (native zoom works).
+14. **Bundle:** main 152 KB gzip (budget 250). Lazy: zxcvbn dictionaries, libheif (1.4 MB wasm),
+    zstd, AVIF encoder, media worker.
