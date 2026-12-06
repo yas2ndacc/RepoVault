@@ -10,6 +10,8 @@
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
+    "@bokuweb/zstd-wasm": "0.0.27",
+    "@jsquash/avif": "2.1.1",
     "@repovault/core": "workspace:*",
     "@repovault/github": "workspace:*",
     "@tanstack/react-virtual": "3.14.29",

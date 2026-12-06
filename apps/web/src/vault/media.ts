@@ -12,6 +12,7 @@ import {
   gzipCodec,
 } from '@repovault/core';
 import { createSHA256 } from 'hash-wasm';
+import { lazyZstd } from './zstd';
 import type { MediaInfo } from './uploader';
 
 const HASH_SLICE = 4 * 1024 * 1024;
@@ -35,7 +36,7 @@ export async function encryptChunk(
     key: o.key,
     fileId: o.fileId,
     chunkSize: o.chunkSize,
-    codec: o.compression === 'gzip' ? gzipCodec : null,
+    codec: o.compression === 'gzip' ? gzipCodec : o.compression === 'zstd' ? lazyZstd : null,
   });
 }
 
@@ -81,6 +82,46 @@ async function readExif(file: Blob): Promise<Exif | null> {
   }
 }
 
+/** Decode any image the browser supports, plus HEIC via libheif. Upright (EXIF orientation applied). */
+async function decodeImage(file: Blob, c: Classified): Promise<ImageBitmap | null> {
+  try {
+    // 'from-image' applies the EXIF orientation, so portrait photos aren't sideways.
+    return await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    if (c.mime !== 'image/heic' && c.mime !== 'image/heif') return null;
+  }
+  // HEIC stores orientation as a container transform that libheif already applies.
+  return import('./heic').then((m) => m.decodeHeic(file)).catch(() => null);
+}
+
+/** SPEC §6.2 Space Saver: AVIF quality ~65. */
+export const AVIF_QUALITY = 65;
+
+export type Pixels = { data: Uint8ClampedArray<ArrayBuffer>; width: number; height: number };
+
+/** Encode RGBA pixels as AVIF (lazy @jsquash/avif, single-threaded without COEP). */
+export async function encodeAvif(img: Pixels): Promise<Uint8Array> {
+  const { default: encode } = await import('@jsquash/avif/encode');
+  return new Uint8Array(await encode(img as ImageData, { quality: AVIF_QUALITY, speed: 7 }));
+}
+
+/** Space Saver: the image re-encoded as AVIF, or null if it can't be decoded. */
+export async function toAvif(file: Blob, c: Classified): Promise<Uint8Array | null> {
+  const bitmap = await decodeImage(file, c);
+  if (!bitmap) return null;
+  let img: Pixels;
+  try {
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0);
+    img = ctx.getImageData(0, 0, bitmap.width, bitmap.height) as unknown as Pixels;
+  } finally {
+    bitmap.close();
+  }
+  return encodeAvif(img);
+}
+
 /** Image metadata and thumbnails. HEIC falls back to libheif where the browser can't decode it. */
 export async function analyzeImage(file: Blob, c: Classified): Promise<MediaInfo> {
   const info: MediaInfo = {};
@@ -88,22 +129,7 @@ export async function analyzeImage(file: Blob, c: Classified): Promise<MediaInfo
   const taken = exif?.DateTimeOriginal ?? exif?.CreateDate;
   if (taken instanceof Date && !Number.isNaN(taken.getTime()))
     info.capturedAt = taken.toISOString();
-  let bitmap: ImageBitmap | null;
-  try {
-    // 'from-image' applies the EXIF orientation, so portrait photos aren't sideways.
-    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  } catch {
-    bitmap = null;
-  }
-  if (!bitmap && (c.mime === 'image/heic' || c.mime === 'image/heif')) {
-    // HEIC stores orientation as a container transform that libheif already applies.
-    bitmap = await import('./heic')
-      .then(
-        (m) => m.decodeHeic(file),
-        () => null,
-      )
-      .catch(() => null);
-  }
+  const bitmap = await decodeImage(file, c);
   if (!bitmap) {
     if (exif?.ExifImageWidth) info.width = exif.ExifImageWidth;
     if (exif?.ExifImageHeight) info.height = exif.ExifImageHeight;

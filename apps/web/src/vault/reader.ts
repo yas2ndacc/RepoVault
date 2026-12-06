@@ -16,6 +16,7 @@ import {
 } from '@repovault/core';
 import type { GitHubClient } from '@repovault/github';
 import type { BlobCache } from './cache';
+import { lazyZstd } from './zstd';
 
 const URL_CAP = 400;
 
@@ -28,7 +29,7 @@ export class VaultReader {
   private blobs = new Map<string, Promise<Uint8Array>>();
   private urls = new Map<string, string>();
   /** Decompressors for stored chunks (zstd is added lazily once loaded). */
-  codecs: Codec[] = [gzipCodec];
+  codecs: Codec[] = [gzipCodec, lazyZstd];
 
   constructor(
     private readonly gh: GitHubClient,

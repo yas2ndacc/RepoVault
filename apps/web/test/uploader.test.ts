@@ -69,7 +69,10 @@ async function readBack(
         fileId: e.id,
         total: e.chunks.length,
         compression: e.transform.compression,
-        codecs: [(await import('@repovault/core')).gzipCodec],
+        codecs: [
+          (await import('@repovault/core')).gzipCodec,
+          (await import('../src/vault/zstd')).lazyZstd,
+        ],
       }),
     );
   }
@@ -150,7 +153,7 @@ describe('Uploader', () => {
       new Uint8Array(await big.arrayBuffer()),
     );
     const c = manifest.all().find((e) => e.name === 'data.csv')!;
-    expect(c.transform.compression).toBe('gzip');
+    expect(c.transform.compression).toBe('zstd');
     expect(c.chunks[0]!.compressed).toBe(true);
     expect(c.chunks[0]!.encSize).toBeLessThan(c.size / 10);
     expect(new TextDecoder().decode(await readBack(client, created.unlocked, c))).toBe(
@@ -307,5 +310,60 @@ describe('shard rollover', () => {
     await up.add([new File([new Uint8Array(200).fill(7)], 'big.bin')]);
     await up.drain();
     expect(manifest.getRoot().shards.map((s) => s.sealed)).toEqual([false]); // empty shard takes it
+  });
+});
+
+describe('Space Saver', () => {
+  it('stores photos as AVIF when on, records the lossy transform and keeps dedupe on the original', async () => {
+    const v = await freshVault();
+    const manifest = await v.open();
+    await manifest.edit([], (r) => ({ ...r, settings: { ...r.settings, spaceSaver: true } }));
+    const avifBytes = utf8('AVIF!'); // stands in for the encoder output
+    const up = new Uploader({
+      gh: v.client,
+      owner: 'octo',
+      unlocked: v.created.unlocked,
+      manifest,
+      media: { ...media, toAvif: async () => avifBytes },
+      encryptor: { encrypt: encryptChunk },
+      jobs: new MemoryJobStore(),
+    });
+    const photo = JPEG(77);
+    const doc = new File([utf8('not an image at all')], 'notes.md', { type: 'text/markdown' });
+    await up.add([photo, doc]);
+    await up.drain();
+    const e = manifest.all().find((x) => x.kind === 'image')!;
+    expect(e).toMatchObject({
+      name: 'IMG_77.avif',
+      mime: 'image/avif',
+      size: avifBytes.length,
+      transform: {
+        compression: 'none',
+        lossy: { from: 'image/jpeg', to: 'image/avif', quality: 65 },
+      },
+    });
+    expect(await readBack(v.client, v.created.unlocked, e)).toEqual(avifBytes);
+    expect(manifest.all().find((x) => x.name === 'notes.md')!.transform.lossy).toBeUndefined();
+    await up.add([JPEG(77)]); // same original again → duplicate
+    await up.drain();
+    expect(up.snapshot().items.at(-1)!.status).toBe('duplicate');
+  });
+
+  it('keeps the original when AVIF is not smaller', async () => {
+    const v = await freshVault();
+    const manifest = await v.open();
+    await manifest.edit([], (r) => ({ ...r, settings: { ...r.settings, spaceSaver: true } }));
+    const up = new Uploader({
+      gh: v.client,
+      owner: 'octo',
+      unlocked: v.created.unlocked,
+      manifest,
+      media: { ...media, toAvif: async () => new Uint8Array(10_000) },
+      encryptor: { encrypt: encryptChunk },
+      jobs: new MemoryJobStore(),
+    });
+    await up.add([JPEG(78)]);
+    await up.drain();
+    expect(manifest.all()[0]).toMatchObject({ name: 'IMG_78.jpg', mime: 'image/jpeg' });
   });
 });

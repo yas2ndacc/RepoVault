@@ -44,6 +44,10 @@ export class WorkerPool implements MediaProcessor, ChunkEncryptor {
     return {};
   }
 
+  async toAvif(file: File, c: Classified): Promise<Uint8Array | null> {
+    return this.run((api) => api.toAvif(file, c));
+  }
+
   encrypt(
     file: Blob,
     index: number,

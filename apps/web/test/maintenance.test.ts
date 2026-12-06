@@ -12,9 +12,13 @@ async function vaultWith(names: string[]) {
   const v = await freshVault();
   const manifest = await v.open();
   const up = new Uploader({
-    gh: v.client, owner: 'octo', unlocked: v.created.unlocked, manifest,
+    gh: v.client,
+    owner: 'octo',
+    unlocked: v.created.unlocked,
+    manifest,
     media: { sha256: sha256File, analyze: async (f) => ({ thumb: utf8(`t:${f.name}`) }) },
-    encryptor: { encrypt: encryptChunk }, jobs: new MemoryJobStore(),
+    encryptor: { encrypt: encryptChunk },
+    jobs: new MemoryJobStore(),
   });
   await up.add(names.map((n) => new File([utf8(`content of ${n}`)], n, { type: 'text/plain' })));
   await up.drain();
@@ -45,7 +49,10 @@ describe('maintenance', () => {
     const orphan = `c/ab/ab${'0'.repeat(30)}`;
     gh.pushExternal('repovault-data-0001', orphan, 'junk');
     const victim = manifest.all()[0]!;
-    await ctx.gh.commitTree('octo', 'repovault-data-0001', async () => ({ changes: [{ path: victim.chunks[0]!.path, sha: null }], message: 'oops' }));
+    await ctx.gh.commitTree('octo', 'repovault-data-0001', async () => ({
+      changes: [{ path: victim.chunks[0]!.path, sha: null }],
+      message: 'oops',
+    }));
     const r = await fsck(ctx);
     expect(r.orphans).toEqual([{ repo: 'repovault-data-0001', path: orphan }]);
     expect(r.missing.map((m) => m.file.id)).toEqual([victim.id]);
@@ -53,7 +60,7 @@ describe('maintenance', () => {
     expect(gh.paths('repovault-data-0001')).not.toContain(orphan);
   });
 
-  it('reclaim removes purged files\' packs and squashes every repo to one commit', async () => {
+  it("reclaim removes purged files' packs and squashes every repo to one commit", async () => {
     const { ctx, gh, manifest, open } = await vaultWith(['a.txt']);
     const e = manifest.all()[0]!;
     await lib.purge(ctx, [e.id]); // leaves the thumbnail pack behind
@@ -72,8 +79,13 @@ describe('maintenance', () => {
     const { ctx, client, created, manifest } = await vaultWith(['same.txt', 'other.txt']);
     // a second "same.txt" with different content
     const up = new Uploader({
-      gh: client, owner: 'octo', unlocked: created.unlocked, manifest,
-      media: { sha256: sha256File, analyze: async () => ({}) }, encryptor: { encrypt: encryptChunk }, jobs: new MemoryJobStore(),
+      gh: client,
+      owner: 'octo',
+      unlocked: created.unlocked,
+      manifest,
+      media: { sha256: sha256File, analyze: async () => ({}) },
+      encryptor: { encrypt: encryptChunk },
+      jobs: new MemoryJobStore(),
     });
     await up.add([new File([utf8('second same')], 'same.txt')]);
     await up.drain();
@@ -86,7 +98,14 @@ describe('maintenance', () => {
     expect(contains(zip, utf8('second same'))).toBe(true);
     expect(contains(zip, utf8('content of other.txt'))).toBe(false); // trashed
     expect(contains(zip, utf8('same (2).txt'))).toBe(true);
-    expect(contains(zip, utf8('"manifest.json"')) || contains(zip, utf8('manifest.json'))).toBe(true);
-    expect(last).toBe(manifest.all().filter((x) => !x.deletedAt).reduce((n, x) => n + x.size, 0));
+    expect(contains(zip, utf8('"manifest.json"')) || contains(zip, utf8('manifest.json'))).toBe(
+      true,
+    );
+    expect(last).toBe(
+      manifest
+        .all()
+        .filter((x) => !x.deletedAt)
+        .reduce((n, x) => n + x.size, 0),
+    );
   });
 });

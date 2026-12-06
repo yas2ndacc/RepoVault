@@ -121,6 +121,7 @@ async function openLibrary(
     media: {
       sha256: async (f) => (await workers()).sha256(f),
       analyze: async (f, c) => (await workers()).analyze(f, c),
+      toAvif: async (f, c) => (await workers()).toAvif?.(f, c) ?? null,
     },
     encryptor: { encrypt: async (f, i, o) => (await workers()).encrypt(f, i, o) },
     createShard: (n) => createDataShard(deps.gh, { owner, prefix }, n),

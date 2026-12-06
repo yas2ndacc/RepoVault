@@ -28,6 +28,7 @@ import {
   thumbKey,
   toHex,
   utf8,
+  worthCompressing,
 } from '@repovault/core';
 import type { GitHubClient } from '@repovault/github';
 import type { JobStore } from './cache';
@@ -47,7 +48,13 @@ export type MediaInfo = {
 export interface MediaProcessor {
   sha256(file: Blob): Promise<string>;
   analyze(file: File, c: Classified): Promise<MediaInfo>;
+  /** Space Saver (optional): AVIF re-encode, or null when not possible. */
+  toAvif?(file: File, c: Classified): Promise<Uint8Array | null>;
 }
+
+/** Types Space Saver converts (SPEC §6.2). Already-AVIF/WebP/GIF stay as they are. */
+const SPACE_SAVER_TYPES = new Set(['image/jpeg', 'image/png', 'image/heic', 'image/heif']);
+export const SPACE_SAVER_QUALITY = 65;
 
 export interface ChunkEncryptor {
   encrypt(
@@ -124,9 +131,9 @@ class Cancelled extends Error {}
 const DEFAULT_BATCH = { files: 20, bytes: 64 * 1024 * 1024, ms: 30_000 };
 const DEFAULT_MAX = 4 * 1024 * 1024 * 1024; // SPEC §6.4
 
-/** Until zstd lands (Phase 5), compressible files use gzip; the manifest records which. */
+/** SPEC §6.2: zstd for compressible types (the manifest records the alg per file). */
 export function effectiveCompression(mime: string, name: string): CompressionAlg {
-  return compressionPolicy(mime, name) === 'none' ? 'none' : 'gzip';
+  return compressionPolicy(mime, name);
 }
 
 async function fingerprintOf(f: File): Promise<string> {
@@ -380,12 +387,29 @@ export class Uploader {
         // No thumbnail/metadata is not fatal: the original is still stored.
       }
 
+      // Space Saver (opt-in, lossy): store an AVIF instead of the original if it's ≥ 5% smaller.
+      let payload: Blob = file;
+      let name = file.name;
+      let mime = classified.mime;
+      let lossy: { from: string; to: string; quality: number } | undefined;
+      if (manifest.getRoot().settings.spaceSaver && media.toAvif && SPACE_SAVER_TYPES.has(mime)) {
+        const avif = await media.toAvif(file, classified).catch(() => null);
+        await this.gate(task);
+        if (avif && worthCompressing(file.size, avif.length)) {
+          payload = new Blob([new Uint8Array(avif)], { type: 'image/avif' });
+          name = `${file.name.replace(/\.[^.]*$/, '')}.avif`;
+          lossy = { from: mime, to: 'image/avif', quality: SPACE_SAVER_QUALITY };
+          mime = 'image/avif';
+          item.uploaded += file.size - payload.size; // the saved part counts as done
+        }
+      }
+
       const fileId = newFileId();
       const key = await fileKey(unlocked.dek, fileId);
-      const compression = effectiveCompression(classified.mime, file.name);
+      const compression = effectiveCompression(mime, name);
       const chunkSize = manifest.getRoot().settings.chunkSize || CHUNK_SIZE.default;
-      const shard = await this.pickShard(task, file.size);
-      const total = chunkCount(file.size, chunkSize);
+      const shard = await this.pickShard(task, payload.size);
+      const total = chunkCount(payload.size, chunkSize);
       const chunks: ChunkRef[] = new Array<ChunkRef>(total);
       const chunkPaths: { path: string; sha: string }[] = [];
       item.fileId = fileId;
@@ -397,7 +421,7 @@ export class Uploader {
         while (next < total) {
           const i = next++;
           await this.gate(task);
-          const enc = await encryptor.encrypt(file, i, { key, fileId, chunkSize, compression });
+          const enc = await encryptor.encrypt(payload, i, { key, fileId, chunkSize, compression });
           await this.gate(task);
           const path = newObjectPath('chunk');
           const blobSha = await gh.createBlob(owner, shard, enc.bytes);
@@ -423,16 +447,16 @@ export class Uploader {
       const ts = this.now().toISOString();
       const entry: FileEntry = {
         id: fileId,
-        name: file.name,
-        mime: classified.mime,
+        name,
+        mime,
         kind: classified.kind,
-        size: file.size,
+        size: payload.size,
         sha256,
         uploadedAt: ts,
         updatedAt: ts,
         albumIds: [],
         favorite: false,
-        transform: { compression },
+        transform: { compression, ...(lossy ? { lossy } : {}) },
         chunkSize,
         chunks,
         ...(info.capturedAt ? { capturedAt: info.capturedAt } : {}),
