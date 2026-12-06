@@ -82,7 +82,7 @@ cp apps/worker/.dev.vars.example apps/worker/.dev.vars   # fill in; see docs/SET
 pnpm dev          # Vite :5173 + wrangler dev :8787
 pnpm test         # Vitest (all workspaces)
 pnpm lint && pnpm typecheck && pnpm build
-pnpm deploy       # production: checks, build, `wrangler deploy` (after `wrangler login` + secrets)
+pnpm run deploy:prod   # production: checks, build, `wrangler deploy` (after `wrangler login` + secrets)
 ```
 
 ### Decrypt offline

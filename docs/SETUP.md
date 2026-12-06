@@ -192,7 +192,7 @@ Then copy the **Client ID**, **generate a client secret** and note the **slug** 
 ### 6.3 First deploy, then secrets
 
 ```sh
-pnpm deploy        # typecheck + tests + build + bundle scan + wrangler deploy
+pnpm run deploy:prod   # typecheck + tests + build + bundle scan + wrangler deploy
 ```
 
 The Worker is now live but **fails closed** (`/api/auth/*` → "misconfigured") until its secrets
