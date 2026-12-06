@@ -10,6 +10,7 @@ import { Octokit } from '@octokit/core';
 import { retry } from '@octokit/plugin-retry';
 import { throttling } from '@octokit/plugin-throttling';
 import { toBase64 } from '@repovault/core';
+import { RateBudget } from './budget';
 import { GITHUB_API_VERSION, GITHUB_RAW_MEDIA_TYPE } from './constants';
 
 export type TokenProvider = {
@@ -25,6 +26,10 @@ export type GitHubClientOptions = {
   fetch?: typeof fetch;
   /** Disable retry/throttle waits in tests. */
   resilience?: boolean;
+  /** Content-creation budget; one per tab, shared by all clients in it. */
+  budget?: RateBudget;
+  /** Called when our own budget pauses a write (ms until it may proceed). */
+  onBudgetWait?: (ms: number) => void;
   /** Called when GitHub asks us to back off, so the UI can show "paused". */
   onBackoff?: (info: { retryAfterSeconds: number; kind: 'primary' | 'secondary' }) => void;
 };
@@ -57,6 +62,12 @@ export class RepoExistsError extends GitHubError {
 
 export type FileWrite = { path: string; content: Uint8Array };
 
+/** A tree change: point `path` at blob `sha`, or delete it (`sha: null`). */
+export type TreeChange = { path: string; sha: string | null };
+
+/** What a commit builder sees: the head it builds on, and a reader for files at that head. */
+export type CommitContext = { head: string; read(path: string): Promise<Uint8Array | null> };
+
 const RvOctokit = Octokit.plugin(throttling, retry);
 type RvOctokitInstance = InstanceType<typeof RvOctokit>;
 
@@ -74,6 +85,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class GitHubClient {
   readonly octokit: RvOctokitInstance;
+  readonly budget: RateBudget;
 
   constructor(opts: GitHubClientOptions) {
     const resilient = opts.resilience ?? true;
@@ -99,8 +111,11 @@ export class GitHubClient {
       },
     });
 
+    this.budget = opts.budget ?? new RateBudget();
     let token: string | null = null;
     this.octokit.hook.wrap('request', async (request, options) => {
+      if (options.method !== 'GET' && options.method !== 'HEAD')
+        await this.budget.acquire(opts.onBudgetWait);
       token ??= await opts.token.get();
       options.headers.authorization = `Bearer ${token}`;
       try {
@@ -155,13 +170,19 @@ export class GitHubClient {
     }
   }
 
-  /** Raw bytes of a file on the default branch, or null if absent. */
-  async readFile(owner: string, repo: string, path: string): Promise<Uint8Array | null> {
+  /** Raw bytes of a file on the default branch (or at `ref`), or null if absent. */
+  async readFile(
+    owner: string,
+    repo: string,
+    path: string,
+    ref?: string,
+  ): Promise<Uint8Array | null> {
     try {
       const res = await this.octokit.request('GET /repos/{owner}/{repo}/contents/{path}', {
         owner,
         repo,
         path,
+        ...(ref ? { ref } : {}),
         headers: { accept: GITHUB_RAW_MEDIA_TYPE },
         request: { parseSuccessResponseBody: false },
       });
@@ -195,31 +216,54 @@ export class GitHubClient {
     }
   }
 
+  /** Upload one blob (base64). Returns its SHA. Counts against the content budget. */
+  async createBlob(owner: string, repo: string, content: Uint8Array): Promise<string> {
+    const { data } = await this.octokit.request('POST /repos/{owner}/{repo}/git/blobs', {
+      owner,
+      repo,
+      content: toBase64(content),
+      encoding: 'base64',
+    });
+    return data.sha;
+  }
+
+  /** Raw bytes of a blob by SHA (≤ 100 MB, ADR-004). */
+  async getBlob(owner: string, repo: string, sha: string): Promise<Uint8Array> {
+    try {
+      const res = await this.octokit.request('GET /repos/{owner}/{repo}/git/blobs/{file_sha}', {
+        owner,
+        repo,
+        file_sha: sha,
+        headers: { accept: GITHUB_RAW_MEDIA_TYPE },
+        request: { parseSuccessResponseBody: false },
+      });
+      return new Uint8Array(
+        await new Response(res.data as unknown as ReadableStream).arrayBuffer(),
+      );
+    } catch (e) {
+      throw new GitHubError(statusOf(e), messageOf(e));
+    }
+  }
+
   /**
-   * Write files in one commit with the git-data API (SPEC §6.3). Retries non-fast-forward
-   * conflicts up to `maxAttempts` times, re-reading the head each time. Returns the commit SHA.
+   * One commit built from the current head (SPEC §6.3). On a non-fast-forward (another writer won),
+   * re-reads the head and calls `build` again, so callers can re-merge (manifest) or simply re-apply
+   * (data paths are unique). Returns the new commit SHA.
    */
-  async commitFiles(
+  async commitTree(
     owner: string,
     repo: string,
-    files: readonly FileWrite[],
-    message: string,
+    build: (ctx: CommitContext) => Promise<{ changes: TreeChange[]; message: string }>,
     opts: { maxAttempts?: number; branch?: string } = {},
   ): Promise<string> {
     const branch = opts.branch ?? 'main';
-    const blobs: { path: string; sha: string }[] = [];
-    for (const f of files) {
-      const { data } = await this.octokit.request('POST /repos/{owner}/{repo}/git/blobs', {
-        owner,
-        repo,
-        content: toBase64(f.content),
-        encoding: 'base64',
-      });
-      blobs.push({ path: f.path, sha: data.sha });
-    }
     const maxAttempts = opts.maxAttempts ?? 5;
     for (let attempt = 1; ; attempt++) {
       const head = await this.headCommit(owner, repo, branch);
+      const { changes, message } = await build({
+        head,
+        read: (path) => this.readFile(owner, repo, path, head),
+      });
       const { data: headCommit } = await this.octokit.request(
         'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
         {
@@ -232,11 +276,11 @@ export class GitHubClient {
         owner,
         repo,
         base_tree: headCommit.tree.sha,
-        tree: blobs.map((b) => ({
-          path: b.path,
+        tree: changes.map((c) => ({
+          path: c.path,
           mode: '100644' as const,
           type: 'blob' as const,
-          sha: b.sha,
+          sha: c.sha,
         })),
       });
       const { data: commit } = await this.octokit.request(
@@ -264,5 +308,19 @@ export class GitHubClient {
         await sleep(Math.random() * 250 * 2 ** attempt);
       }
     }
+  }
+
+  /** Write whole files in one commit (blobs uploaded once, re-applied on conflict). */
+  async commitFiles(
+    owner: string,
+    repo: string,
+    files: readonly FileWrite[],
+    message: string,
+    opts: { maxAttempts?: number; branch?: string } = {},
+  ): Promise<string> {
+    const changes: TreeChange[] = [];
+    for (const f of files)
+      changes.push({ path: f.path, sha: await this.createBlob(owner, repo, f.content) });
+    return this.commitTree(owner, repo, async () => ({ changes, message }), opts);
   }
 }

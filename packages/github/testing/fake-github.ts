@@ -49,6 +49,19 @@ export class FakeGitHub {
     return sha ? r.blobs.get(sha) : undefined;
   }
 
+  private fileAt(repo: FakeRepo, commit: string, path: string): Uint8Array | undefined {
+    const sha = repo.commits.get(commit)?.tree.get(path);
+    return sha ? repo.blobs.get(sha) : undefined;
+  }
+
+  /** Number of commits reachable from head (for asserting batching). */
+  commitCount(repo: string): number {
+    const r = this.repos.get(repo);
+    let n = 0;
+    for (let c = r?.head ?? null; c; c = r?.commits.get(c)?.parents[0] ?? null) n++;
+    return n;
+  }
+
   paths(repo: string): string[] {
     const r = this.repos.get(repo);
     return r?.head ? [...(r.commits.get(r.head)?.tree.keys() ?? [])].sort() : [];
@@ -158,7 +171,16 @@ export class FakeGitHub {
     if (req.method === 'GET' && rest === '') return this.json(this.repoJson(name!));
 
     if (req.method === 'GET' && (m = /^\/contents\/(.+)$/.exec(rest))) {
-      const bytes = this.file(name!, m[1]!);
+      const ref = new URL(req.url).searchParams.get('ref');
+      const bytes = ref ? this.fileAt(repo, ref, m[1]!) : this.file(name!, m[1]!);
+      if (!bytes) return this.notFound();
+      return new Response(new Uint8Array(bytes), {
+        headers: { 'content-type': 'application/octet-stream' },
+      });
+    }
+
+    if (req.method === 'GET' && (m = /^\/git\/blobs\/([0-9a-f]+)$/.exec(rest))) {
+      const bytes = repo.blobs.get(m[1]!);
       if (!bytes) return this.notFound();
       return new Response(new Uint8Array(bytes), {
         headers: { 'content-type': 'application/octet-stream' },

@@ -3,4 +3,5 @@
  * rate budget arrive in Phases 3–4).
  */
 export * from './constants';
+export * from './budget';
 export * from './client';

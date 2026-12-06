@@ -142,3 +142,51 @@ describe('auth', () => {
     expect(CONTENT_CREATION_BUDGET.perHour).toBeLessThan(500);
   });
 });
+
+describe('blobs and tree edits', () => {
+  beforeEach(() => gh.addRepo('data', { 'README.md': 'hi' }));
+
+  it('uploads and reads raw blobs by SHA, and deletes paths', async () => {
+    const bytes = new Uint8Array([1, 2, 3, 250]);
+    const sha = await client.createBlob('octo', 'data', bytes);
+    expect(await client.getBlob('octo', 'data', sha)).toEqual(bytes);
+    await expect(client.getBlob('octo', 'data', 'deadbeef')).rejects.toBeInstanceOf(GitHubError);
+    await client.commitTree('octo', 'data', async () => ({
+      changes: [{ path: 'c/ab/x', sha }],
+      message: 'add',
+    }));
+    expect(gh.paths('data')).toEqual(['README.md', 'c/ab/x']);
+    await client.commitTree('octo', 'data', async () => ({
+      changes: [{ path: 'c/ab/x', sha: null }],
+      message: 'rm',
+    }));
+    expect(gh.paths('data')).toEqual(['README.md']);
+  });
+
+  it('commitTree rebuilds from the new head after a conflict, reading files at that head', async () => {
+    gh.pushExternal('data', 'counter', '1');
+    let raced = false;
+    gh.beforeRefUpdate = () => {
+      if (!raced) {
+        raced = true;
+        gh.pushExternal('data', 'counter', '5');
+      }
+    };
+    const seen: string[] = [];
+    await client.commitTree('octo', 'data', async (ctx) => {
+      const n = Number(new TextDecoder().decode((await ctx.read('counter'))!));
+      seen.push(String(n));
+      const sha = await client.createBlob('octo', 'data', utf8(String(n + 1)));
+      return { changes: [{ path: 'counter', sha }], message: 'inc' };
+    });
+    expect(seen).toEqual(['1', '5']);
+    expect(new TextDecoder().decode(gh.file('data', 'counter'))).toBe('6');
+  });
+
+  it('counts writes against the shared budget', async () => {
+    const before = client.budget.stats().lastMinute;
+    await client.createBlob('octo', 'data', utf8('x'));
+    await client.getRepo('octo', 'data');
+    expect(client.budget.stats().lastMinute).toBe(before + 1);
+  });
+});
