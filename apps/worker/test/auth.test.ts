@@ -329,3 +329,12 @@ describe('POST /api/auth/logout', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('configuration guard', () => {
+  it('fails closed naming (not revealing) missing settings; health stays up', async () => {
+    const res = await app.request('/api/auth/login', {}, { ...env, SESSION_COOKIE_KEY: '' });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'misconfigured', missing: ['SESSION_COOKIE_KEY'] });
+    expect((await app.request('/api/health', {}, { ...env, APP_ORIGIN: '' })).status).toBe(200);
+  });
+});

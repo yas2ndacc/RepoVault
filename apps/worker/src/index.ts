@@ -9,11 +9,29 @@ import type { Env } from './env';
  */
 export const app = new Hono<{ Bindings: Env }>().basePath('/api');
 
+const REQUIRED = [
+  'GITHUB_CLIENT_ID',
+  'GITHUB_CLIENT_SECRET',
+  'GITHUB_APP_SLUG',
+  'SESSION_COOKIE_KEY',
+  'APP_ORIGIN',
+] as const;
+
 app.use('*', async (c, next) => {
   await next();
   c.header('Cache-Control', 'no-store');
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
+});
+
+// Fail closed (and say which setting, never its value) if a secret is missing in production.
+app.use('/auth/*', async (c, next) => {
+  const missing = REQUIRED.filter((k) => !c.env?.[k]);
+  if (missing.length) {
+    console.error('worker misconfigured; missing', missing.join(','));
+    return c.json({ error: 'misconfigured', missing }, 500);
+  }
+  await next();
 });
 
 app.get('/health', (c) => c.json({ ok: true }));

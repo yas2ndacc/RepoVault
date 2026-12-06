@@ -30,17 +30,26 @@ jobs:
       - run: pnpm build
 
   decrypt-py:
-    name: python decryptor
+    name: python decryptor + TS→Python cross-compat
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: tools/decrypt-py
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -e '.[dev]'
+      - run: pnpm install --frozen-lockfile
+      - run: pip install -e 'tools/decrypt-py[dev]'
+      # The app's own code builds a vault (zstd, several data repos, trash, albums, Space Saver)
+      # and writes the repos to disk; the Python tool must restore every file byte for byte.
+      - run: pnpm exec vitest run --project web test/cross-compat-fixture.test.ts
+        env:
+          RV_FIXTURE_OUT: ${{ runner.temp }}/rv-fixture
       - run: pytest
-
-  # Deploy is intentionally absent until Phase 6; it will be a manual-approval job (SPEC §3, §10).
+        working-directory: tools/decrypt-py
+        env:
+          RV_FIXTURE_OUT: ${{ runner.temp }}/rv-fixture

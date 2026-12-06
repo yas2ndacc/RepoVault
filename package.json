@@ -16,7 +16,8 @@
     "format": "prettier --write .",
     "typecheck": "pnpm -r run typecheck && tsc -p scripts --noEmit",
     "spike:github-app": "tsx scripts/spikes/github-app-repo-creation.ts",
-    "vectors": "tsx scripts/gen-vectors.ts"
+    "vectors": "tsx scripts/gen-vectors.ts",
+    "deploy": "pnpm typecheck && pnpm test && pnpm build && pnpm --filter @repovault/worker run deploy"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

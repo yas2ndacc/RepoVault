@@ -1,0 +1,47 @@
+name: Deploy
+
+# Production deploys are manual (SPEC §3): run this workflow from the Actions tab. Protect the
+# "production" environment with required reviewers (repo → Settings → Environments) so every
+# deploy needs an explicit approval.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: test, build and deploy to Cloudflare Workers
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.APP_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build # includes the bundle secret scan
+      # Worker secrets (GITHUB_CLIENT_ID/SECRET, GITHUB_APP_SLUG, SESSION_COOKIE_KEY, APP_ORIGIN)
+      # live in Cloudflare (`wrangler secret put`), never in this repo or workflow.
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: apps/worker
+          command: deploy
+      - name: Smoke test
+        if: ${{ vars.APP_ORIGIN != '' }}
+        run: |
+          curl -fsS "${{ vars.APP_ORIGIN }}/api/health" | grep -q '"ok":true'
+          curl -fsSI "${{ vars.APP_ORIGIN }}/" | grep -qi 'content-security-policy'

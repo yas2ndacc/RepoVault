@@ -15,6 +15,10 @@
     "run_worker_first": ["/api/*"],
   },
   "observability": { "enabled": true },
+  // Served at https://repovault.<account>.workers.dev (SPEC §3). No per-version preview URLs:
+  // the GitHub App's callback URL is fixed to the main origin.
+  "workers_dev": true,
+  "preview_urls": false,
   // Secrets (never in this file): GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET,
   // SESSION_COOKIE_KEY, APP_ORIGIN. Local dev reads them from .dev.vars.
 }
