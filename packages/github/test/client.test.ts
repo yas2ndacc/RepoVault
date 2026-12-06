@@ -197,11 +197,28 @@ describe('tree listing and history squash', () => {
     const { GitHubClient, RateBudget } = await import('../src');
     const gh = new FakeGitHub();
     gh.addRepo('data');
-    const c = new GitHubClient({ fetch: gh.fetch, resilience: false, budget: new RateBudget(1e9, 1e9), token: { get: async () => 'ghu_test', refresh: async () => 'ghu_test' } });
-    await c.commitFiles(gh.login, 'data', [{ path: 'c/aa/x', content: new Uint8Array([1]) }], 'one');
-    await c.commitFiles(gh.login, 'data', [{ path: 'c/bb/y', content: new Uint8Array([2]) }], 'two');
+    const c = new GitHubClient({
+      fetch: gh.fetch,
+      resilience: false,
+      budget: new RateBudget(1e9, 1e9),
+      token: { get: async () => 'ghu_test', refresh: async () => 'ghu_test' },
+    });
+    await c.commitFiles(
+      gh.login,
+      'data',
+      [{ path: 'c/aa/x', content: new Uint8Array([1]) }],
+      'one',
+    );
+    await c.commitFiles(
+      gh.login,
+      'data',
+      [{ path: 'c/bb/y', content: new Uint8Array([2]) }],
+      'two',
+    );
     const before = gh.commitCount('data');
-    expect((await c.listTree(gh.login, 'data')).map((e) => e.path).sort()).toEqual(gh.paths('data'));
+    expect((await c.listTree(gh.login, 'data')).map((e) => e.path).sort()).toEqual(
+      gh.paths('data'),
+    );
     await c.squashHistory(gh.login, 'data', 'rv: reclaim');
     expect(gh.commitCount('data')).toBe(1);
     expect(before).toBeGreaterThan(1);
@@ -214,7 +231,8 @@ describe('tree listing and history squash', () => {
     const c2 = new GitHubClient({
       fetch: async (i, init) => {
         const r = await orig(i, init);
-        if (String(i).includes('/git/commits') && (init?.method ?? 'GET') === 'POST' && n++ === 0) gh.pushExternal('data', 'late', 'x');
+        if (String(i).includes('/git/commits') && (init?.method ?? 'GET') === 'POST' && n++ === 0)
+          gh.pushExternal('data', 'late', 'x');
         return r;
       },
       resilience: false,

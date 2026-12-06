@@ -246,20 +246,28 @@ export class GitHubClient {
   }
 
   /** Every file in the head tree (recursive). Throws if GitHub truncated the listing. */
-  async listTree(owner: string, repo: string, branch = 'main'): Promise<{ path: string; sha: string }[]> {
+  async listTree(
+    owner: string,
+    repo: string,
+    branch = 'main',
+  ): Promise<{ path: string; sha: string }[]> {
     const head = await this.headCommit(owner, repo, branch);
-    const { data: commit } = await this.octokit.request('GET /repos/{owner}/{repo}/git/commits/{commit_sha}', {
-      owner,
-      repo,
-      commit_sha: head,
-    });
+    const { data: commit } = await this.octokit.request(
+      'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
+      {
+        owner,
+        repo,
+        commit_sha: head,
+      },
+    );
     const { data } = await this.octokit.request('GET /repos/{owner}/{repo}/git/trees/{tree_sha}', {
       owner,
       repo,
       tree_sha: commit.tree.sha,
       recursive: 'true',
     });
-    if (data.truncated) throw new GitHubError(413, `tree of ${repo} is too large to list in one call`);
+    if (data.truncated)
+      throw new GitHubError(413, `tree of ${repo} is too large to list in one call`);
     return data.tree
       .filter((e) => e.type === 'blob' && e.path && e.sha)
       .map((e) => ({ path: e.path ?? '', sha: e.sha ?? '' }));
@@ -270,13 +278,21 @@ export class GitHubClient {
    * commits referenced become unreachable and GitHub can garbage-collect them ("Reclaim space").
    * Refuses (409) if another writer moved the branch meanwhile.
    */
-  async squashHistory(owner: string, repo: string, message: string, branch = 'main'): Promise<string> {
+  async squashHistory(
+    owner: string,
+    repo: string,
+    message: string,
+    branch = 'main',
+  ): Promise<string> {
     const head = await this.headCommit(owner, repo, branch);
-    const { data: commit } = await this.octokit.request('GET /repos/{owner}/{repo}/git/commits/{commit_sha}', {
-      owner,
-      repo,
-      commit_sha: head,
-    });
+    const { data: commit } = await this.octokit.request(
+      'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
+      {
+        owner,
+        repo,
+        commit_sha: head,
+      },
+    );
     const { data: fresh } = await this.octokit.request('POST /repos/{owner}/{repo}/git/commits', {
       owner,
       repo,

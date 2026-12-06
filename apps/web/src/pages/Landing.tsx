@@ -1,4 +1,5 @@
 import { KeyRound, Lock, LogIn, ShieldCheck, UserRound } from 'lucide-react';
+import { ProtectionList } from '../components/ProtectionList';
 import { Alert, Centered, buttonClass } from '../components/ui';
 
 const AUTH_ERRORS: Record<string, string> = {
@@ -47,9 +48,18 @@ export function Landing() {
             </p>
           </div>
         </div>
-        <p className="mt-8 inline-flex items-center gap-1.5 text-xs text-zinc-500">
-          <ShieldCheck aria-hidden className="size-4" /> Files are encrypted in your browser before
-          upload.
+        <details className="mt-8 rounded-xl border border-zinc-200 p-4 text-left dark:border-zinc-800">
+          <summary className="flex cursor-pointer items-center gap-1.5 text-sm font-medium text-zinc-900 dark:text-white">
+            <ShieldCheck aria-hidden className="size-4 text-emerald-600" /> How your data is
+            protected
+          </summary>
+          <div className="mt-3">
+            <ProtectionList />
+          </div>
+        </details>
+        <p className="mt-6 text-xs text-zinc-500">
+          Works best in a current Chrome, Edge, Firefox or Safari; install it as an app from your
+          browser&apos;s menu.
         </p>
       </div>
     </Centered>
