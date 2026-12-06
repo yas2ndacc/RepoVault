@@ -12,7 +12,13 @@ import { type KdfRunner, workerKdf } from './vault/kdf';
 import { type LibraryCtx, purgeExpired } from './vault/library';
 import { ManifestStore } from './vault/manifest-store';
 import { VaultReader } from './vault/reader';
-import { AlreadySetUpError, NoAccessError, detectVault, setupVault } from './vault/service';
+import {
+  AlreadySetUpError,
+  NoAccessError,
+  createDataShard,
+  detectVault,
+  setupVault,
+} from './vault/service';
 import { type ChunkEncryptor, type MediaProcessor, Uploader } from './vault/uploader';
 
 export type Phase =
@@ -111,6 +117,7 @@ async function openLibrary(
       analyze: async (f, c) => (await workers()).analyze(f, c),
     },
     encryptor: { encrypt: async (f, i, o) => (await workers()).encrypt(f, i, o) },
+    createShard: (n) => createDataShard(deps.gh, { owner, prefix }, n),
   });
   // SPEC §8: trash older than 30 days is purged; best effort, in the background.
   const ctx: LibraryCtx = { manifest, gh: deps.gh, owner };

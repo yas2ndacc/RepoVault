@@ -3,3 +3,8 @@ declare module 'exifr/dist/lite.esm.mjs' {
   import exifr from 'exifr';
   export default exifr;
 }
+
+declare module 'libheif-js/libheif-wasm/libheif.js' {
+  const factory: (o: { wasmBinary: ArrayBuffer }) => unknown;
+  export default factory;
+}

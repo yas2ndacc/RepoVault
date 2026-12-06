@@ -16,7 +16,6 @@ import {
   type EncryptedChunk,
   type FileEntry,
   type PackInput,
-  type Root,
   SNIFF_BYTES,
   type UnlockedVault,
   buildPack,
@@ -95,9 +94,21 @@ export type UploaderOptions = {
   concurrency?: { files: number; chunksPerFile: number };
   maxFileSize?: number;
   now?: () => Date;
+  /**
+   * Shard rollover (SPEC §8): create data repo number `n` (idempotent) and return its name.
+   * Without it, uploads keep using the last open shard.
+   */
+  createShard?: (n: number) => Promise<string>;
 };
 
-type Task = { item: UploadItem; file: File; fingerprint: string; cancelled: boolean };
+type Task = {
+  item: UploadItem;
+  file: File;
+  fingerprint: string;
+  cancelled: boolean;
+  /** Bytes reserved in a shard while the file is in flight. */
+  res?: { shard: string; bytes: number };
+};
 
 type Ready = {
   task: Task;
@@ -280,6 +291,7 @@ export class Uploader {
       this.active++;
       void this.process(task)
         .catch((e: unknown) => {
+          this.release(task);
           if (e instanceof Cancelled || task.cancelled) {
             task.item.status = 'cancelled';
           } else {
@@ -296,11 +308,52 @@ export class Uploader {
     }
   }
 
-  private currentShard(root: Root): string {
-    const open = root.shards.filter((s) => !s.sealed);
-    const shard = open[open.length - 1] ?? root.shards[root.shards.length - 1];
-    if (!shard) throw new Error('vault has no data repository');
-    return shard.repo;
+  private reserved = new Map<string, number>();
+  private shardLock: Promise<unknown> = Promise.resolve();
+
+  private release(task: Task): void {
+    if (!task.res) return;
+    const left = (this.reserved.get(task.res.shard) ?? 0) - task.res.bytes;
+    if (left > 0) this.reserved.set(task.res.shard, left);
+    else this.reserved.delete(task.res.shard);
+    delete task.res;
+  }
+
+  /**
+   * Choose the shard for a file and reserve room in it. When the open shard can't take the file,
+   * seal it and roll over to a new data repo. A file always lives in one shard; a file bigger than
+   * the cap gets a fresh shard to itself. Serialized so parallel files don't create two shards.
+   */
+  private pickShard(task: Task, bytes: number): Promise<string> {
+    const run = this.shardLock.then(async () => {
+      const root = this.o.manifest.getRoot();
+      const cap = root.settings.shardCapBytes;
+      const open =
+        [...root.shards].reverse().find((s) => !s.sealed) ?? root.shards[root.shards.length - 1];
+      if (!open) throw new Error('vault has no data repository');
+      const used = open.bytesUsed + (this.reserved.get(open.repo) ?? 0);
+      let repo = open.repo;
+      if (this.o.createShard && used > 0 && used + bytes > cap) {
+        const n = Math.max(...root.shards.map((s) => Number.parseInt(s.id, 10) || 0)) + 1;
+        repo = await this.o.createShard(n);
+        const id = String(n).padStart(4, '0');
+        const ts = this.now().toISOString();
+        await this.o.manifest.edit([], (r) => ({
+          ...r,
+          shards: [
+            ...r.shards.map((s) => (s.id === open.id ? { ...s, sealed: true } : s)),
+            ...(r.shards.some((s) => s.id === id)
+              ? []
+              : [{ id, repo, createdAt: ts, bytesUsed: 0, sealed: false }]),
+          ],
+        }));
+      }
+      this.reserved.set(repo, (this.reserved.get(repo) ?? 0) + bytes);
+      task.res = { shard: repo, bytes };
+      return repo;
+    });
+    this.shardLock = run.catch(() => undefined);
+    return run;
   }
 
   private async process(task: Task): Promise<void> {
@@ -331,7 +384,7 @@ export class Uploader {
       const key = await fileKey(unlocked.dek, fileId);
       const compression = effectiveCompression(classified.mime, file.name);
       const chunkSize = manifest.getRoot().settings.chunkSize || CHUNK_SIZE.default;
-      const shard = this.currentShard(manifest.getRoot());
+      const shard = await this.pickShard(task, file.size);
       const total = chunkCount(file.size, chunkSize);
       const chunks: ChunkRef[] = new Array<ChunkRef>(total);
       const chunkPaths: { path: string; sha: string }[] = [];
@@ -431,6 +484,8 @@ export class Uploader {
             r.task.item.status = 'error';
             r.task.item.error = e instanceof Error ? e.message : 'Commit failed';
           }
+        } finally {
+          group.forEach((r) => this.release(r.task));
         }
       }
       this.emit();

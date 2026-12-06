@@ -1,5 +1,5 @@
 import { type CreatedVault, KDF_MIN, createVault } from '@repovault/core';
-import { GitHubClient } from '@repovault/github';
+import { GitHubClient, RateBudget } from '@repovault/github';
 import { FakeGitHub } from '@repovault/github/testing';
 import type { KdfRunner } from '../src/vault/kdf';
 import { inlineKdf } from '../src/vault/kdf';
@@ -11,6 +11,7 @@ export function fakeClient(login = 'octo') {
   const client = new GitHubClient({
     fetch: gh.fetch,
     resilience: false,
+    budget: new RateBudget(1e9, 1e9),
     token: { get: async () => 'ghu_test', refresh: async () => 'ghu_test' },
   });
   return { gh, client };

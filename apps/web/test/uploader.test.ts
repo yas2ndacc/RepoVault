@@ -250,3 +250,62 @@ describe('Uploader', () => {
     expect(manifest.all()).toHaveLength(0); // data never committed → no manifest entry
   });
 });
+
+describe('shard rollover', () => {
+  it('seals a full shard and continues in a new data repo, once, with parallel files', async () => {
+    const v = await freshVault();
+    const manifest = await v.open();
+    await manifest.edit([], (r) => ({ ...r, settings: { ...r.settings, shardCapBytes: 100 } }));
+    const { createDataShard } = await import('../src/vault/service');
+    const up = new Uploader({
+      gh: v.client,
+      owner: 'octo',
+      unlocked: v.created.unlocked,
+      manifest,
+      media,
+      encryptor: { encrypt: encryptChunk },
+      jobs: new MemoryJobStore(),
+      createShard: (n) => createDataShard(v.client, { owner: 'octo', prefix: 'repovault' }, n),
+    });
+    const file = (n: number) => new File([crypto.getRandomValues(new Uint8Array(60))], `f${n}.bin`);
+    await up.add([file(1), file(2), file(3), file(4), file(5)]);
+    await up.drain();
+    expect(up.snapshot().items.map((i) => i.status)).toEqual(Array(5).fill('done'));
+    const shards = manifest.getRoot().shards;
+    // 60 B each, cap 100 → one file per shard (the second never fits next to the first)
+    expect(shards.map((s) => [s.id, s.sealed])).toEqual([
+      ['0001', true],
+      ['0002', true],
+      ['0003', true],
+      ['0004', true],
+      ['0005', false],
+    ]);
+    for (const e of manifest.all()) {
+      const repo = e.chunks[0]!.shard;
+      expect(v.gh.paths(repo)).toContain(e.chunks[0]!.path);
+      expect(v.gh.paths(repo)).toContain('README.md');
+    }
+    const other = await v.open();
+    expect(other.getRoot().shards).toHaveLength(5);
+  });
+
+  it('a file larger than the cap goes alone into a fresh shard', async () => {
+    const v = await freshVault();
+    const manifest = await v.open();
+    await manifest.edit([], (r) => ({ ...r, settings: { ...r.settings, shardCapBytes: 50 } }));
+    const { createDataShard } = await import('../src/vault/service');
+    const up = new Uploader({
+      gh: v.client,
+      owner: 'octo',
+      unlocked: v.created.unlocked,
+      manifest,
+      media,
+      encryptor: { encrypt: encryptChunk },
+      jobs: new MemoryJobStore(),
+      createShard: (n) => createDataShard(v.client, { owner: 'octo', prefix: 'repovault' }, n),
+    });
+    await up.add([new File([new Uint8Array(200).fill(7)], 'big.bin')]);
+    await up.drain();
+    expect(manifest.getRoot().shards.map((s) => s.sealed)).toEqual([false]); // empty shard takes it
+  });
+});

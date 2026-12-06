@@ -129,6 +129,25 @@ export async function setupVault(
   return root;
 }
 
+/** Shard rollover: create data repo `n` (idempotent) with its README. */
+export async function createDataShard(
+  gh: GitHubClient,
+  loc: VaultLocation,
+  n: number,
+): Promise<string> {
+  const repo = repoNames(loc.prefix).data(n);
+  await ensureRepo(gh, loc.owner, repo, 'RepoVault encrypted data. Do not edit by hand.');
+  if (!(await gh.readFile(loc.owner, repo, 'README.md'))) {
+    await gh.commitFiles(
+      loc.owner,
+      repo,
+      [{ path: 'README.md', content: utf8(repoReadme('data')) }],
+      'rv: init',
+    );
+  }
+  return repo;
+}
+
 /** After unlock: fetch and decrypt the manifest root (proves the key and the repo agree). */
 export async function openRoot(
   gh: GitHubClient,

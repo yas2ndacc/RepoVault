@@ -81,18 +81,30 @@ async function readExif(file: Blob): Promise<Exif | null> {
   }
 }
 
-/** Image metadata and thumbnails. Formats the browser can't decode (e.g. HEIC outside Safari) get none. */
+/** Image metadata and thumbnails. HEIC falls back to libheif where the browser can't decode it. */
 export async function analyzeImage(file: Blob, c: Classified): Promise<MediaInfo> {
   const info: MediaInfo = {};
   const exif = await readExif(file);
   const taken = exif?.DateTimeOriginal ?? exif?.CreateDate;
   if (taken instanceof Date && !Number.isNaN(taken.getTime()))
     info.capturedAt = taken.toISOString();
-  let bitmap: ImageBitmap;
+  let bitmap: ImageBitmap | null;
   try {
     // 'from-image' applies the EXIF orientation, so portrait photos aren't sideways.
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch {
+    bitmap = null;
+  }
+  if (!bitmap && (c.mime === 'image/heic' || c.mime === 'image/heif')) {
+    // HEIC stores orientation as a container transform that libheif already applies.
+    bitmap = await import('./heic')
+      .then(
+        (m) => m.decodeHeic(file),
+        () => null,
+      )
+      .catch(() => null);
+  }
+  if (!bitmap) {
     if (exif?.ExifImageWidth) info.width = exif.ExifImageWidth;
     if (exif?.ExifImageHeight) info.height = exif.ExifImageHeight;
     return info;
@@ -107,7 +119,6 @@ export async function analyzeImage(file: Blob, c: Classified): Promise<MediaInfo
   } finally {
     bitmap.close();
   }
-  void c;
   return info;
 }
 
