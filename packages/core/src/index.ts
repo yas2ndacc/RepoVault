@@ -13,3 +13,4 @@ export * from './compression';
 export * from './file';
 export * from './thumbpack';
 export * from './manifest';
+export * from './classify';

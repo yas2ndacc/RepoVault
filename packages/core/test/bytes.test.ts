@@ -25,7 +25,7 @@ describe('encodings', () => {
   });
   it('base64 round-trips (including > 32 KiB inputs)', () => {
     fc.assert(fc.property(arbBytes, (b) => equal(fromBase64(toBase64(b)), b)));
-    const big = secureRandom(70_000);
+    const big = secureRandom(12 * 1024 * 1024); // multi-MB: must not overflow the regex engine
     expect(equal(fromBase64(toBase64(big)), big)).toBe(true);
   });
   it('base32 round-trips and matches RFC 4648 vectors', () => {

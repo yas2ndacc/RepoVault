@@ -13,6 +13,7 @@ import {
   concat,
   decryptChunk,
   decryptFile,
+  encryptChunkAt,
   encryptFile,
   equal,
   gzipCodec,
@@ -85,6 +86,21 @@ describe('encryptFile / decryptFile', () => {
       ),
       { numRuns: 60 },
     );
+  });
+
+  it('encrypts single chunks independently and rejects bad indexes', async () => {
+    const data = utf8('abcdefghij');
+    const o = { key, fileId: FILE_A, chunkSize: 4, unsafeAllowSmallChunks: true };
+    const c2 = await encryptChunkAt(bytesSource(data), 2, o);
+    expect(c2).toMatchObject({ index: 2, total: 3, plainSize: 2 });
+    const back = await decryptChunk(c2.bytes, 2, {
+      key,
+      fileId: FILE_A,
+      total: 3,
+      compression: 'none',
+    });
+    expect(new TextDecoder().decode(back)).toBe('ij');
+    await expect(encryptChunkAt(bytesSource(data), 3, o)).rejects.toThrow(InvalidArgumentError);
   });
 
   it('uses the default 8 MiB chunk size and real Blob sources', async () => {

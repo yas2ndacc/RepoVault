@@ -62,37 +62,54 @@ export type EncryptedChunk = {
   compressed: boolean;
 };
 
-export async function* encryptFile(
-  source: ByteSource,
-  o: EncryptOptions,
-): AsyncGenerator<EncryptedChunk> {
+function checkChunkSize(o: EncryptOptions): number {
   const chunkSize = o.chunkSize ?? CHUNK_SIZE.default;
   if (!o.unsafeAllowSmallChunks) validateChunkSize(chunkSize);
   else if (!Number.isInteger(chunkSize) || chunkSize < 1)
     throw new InvalidArgumentError('bad chunk size');
-  const context = fileIdBytes(o.fileId);
+  return chunkSize;
+}
+
+/**
+ * Encrypt chunk `index` of `source` on its own. Chunks are independent, so a worker pool can do
+ * them in parallel and an interrupted upload can redo just one.
+ */
+export async function encryptChunkAt(
+  source: ByteSource,
+  index: number,
+  o: EncryptOptions,
+): Promise<EncryptedChunk> {
+  const chunkSize = checkChunkSize(o);
   const total = chunkCount(source.size, chunkSize);
-  for (let index = 0; index < total; index++) {
-    const start = index * chunkSize;
-    const plain = await source.read(start, Math.min(source.size, start + chunkSize));
-    let payload: Uint8Array = plain;
-    let compressed = false;
-    if (o.codec) {
-      const c = await o.codec.compress(plain);
-      if (worthCompressing(plain.length, c.length)) {
-        payload = c;
-        compressed = true;
-      }
+  if (!Number.isInteger(index) || index < 0 || index >= total)
+    throw new InvalidArgumentError('chunk index out of range');
+  const start = index * chunkSize;
+  const plain = await source.read(start, Math.min(source.size, start + chunkSize));
+  let payload: Uint8Array = plain;
+  let compressed = false;
+  if (o.codec) {
+    const c = await o.codec.compress(plain);
+    if (worthCompressing(plain.length, c.length)) {
+      payload = c;
+      compressed = true;
     }
-    const bytes = await encodeRvc1(o.key, context, payload, {
-      index,
-      total,
-      plainLength: plain.length,
-      compressed,
-      ...(o.rng ? { rng: o.rng } : {}),
-    });
-    yield { index, total, bytes, plainSize: plain.length, encSize: bytes.length, compressed };
   }
+  const bytes = await encodeRvc1(o.key, fileIdBytes(o.fileId), payload, {
+    index,
+    total,
+    plainLength: plain.length,
+    compressed,
+    ...(o.rng ? { rng: o.rng } : {}),
+  });
+  return { index, total, bytes, plainSize: plain.length, encSize: bytes.length, compressed };
+}
+
+export async function* encryptFile(
+  source: ByteSource,
+  o: EncryptOptions,
+): AsyncGenerator<EncryptedChunk> {
+  const total = chunkCount(source.size, checkChunkSize(o));
+  for (let index = 0; index < total; index++) yield encryptChunkAt(source, index, o);
 }
 
 export type DecryptOptions = {

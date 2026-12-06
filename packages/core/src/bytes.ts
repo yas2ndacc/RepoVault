@@ -72,7 +72,8 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 export function fromBase64(b64: string): Bytes {
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b64)) {
+  // Linear-time check (a repeated-group regex overflows V8's stack on multi-MB inputs).
+  if (b64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) {
     throw new FormatError('invalid base64');
   }
   const bin = atob(b64);
