@@ -204,6 +204,16 @@ export class FakeGitHub {
         : this.notFound();
     }
 
+    if (req.method === 'GET' && (m = /^\/git\/trees\/tree-of-([0-9a-z-]+)$/.exec(rest))) {
+      const c = repo.commits.get(m[1]!);
+      if (!c) return this.notFound();
+      return this.json({
+        sha: `tree-of-${m[1]}`,
+        truncated: false,
+        tree: [...c.tree].map(([p, sha]) => ({ path: p, sha, type: 'blob', mode: '100644' })),
+      });
+    }
+
     if (req.method === 'POST' && rest === '/git/trees') {
       const baseCommit = String(body.base_tree ?? '').replace(/^tree-of-/, '');
       const tree = new Map(repo.commits.get(baseCommit)?.tree ?? []);
@@ -217,7 +227,10 @@ export class FakeGitHub {
     }
 
     if (req.method === 'POST' && rest === '/git/commits') {
-      const tree = this.trees.get(String(body.tree));
+      const treeSha = String(body.tree);
+      const tree = treeSha.startsWith('tree-of-')
+        ? repo.commits.get(treeSha.slice(8))?.tree
+        : this.trees.get(treeSha);
       if (!tree) return this.json({ message: 'tree not found' }, 422);
       const sha = newSha('commit');
       repo.commits.set(sha, {

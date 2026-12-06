@@ -245,6 +245,57 @@ export class GitHubClient {
     }
   }
 
+  /** Every file in the head tree (recursive). Throws if GitHub truncated the listing. */
+  async listTree(owner: string, repo: string, branch = 'main'): Promise<{ path: string; sha: string }[]> {
+    const head = await this.headCommit(owner, repo, branch);
+    const { data: commit } = await this.octokit.request('GET /repos/{owner}/{repo}/git/commits/{commit_sha}', {
+      owner,
+      repo,
+      commit_sha: head,
+    });
+    const { data } = await this.octokit.request('GET /repos/{owner}/{repo}/git/trees/{tree_sha}', {
+      owner,
+      repo,
+      tree_sha: commit.tree.sha,
+      recursive: 'true',
+    });
+    if (data.truncated) throw new GitHubError(413, `tree of ${repo} is too large to list in one call`);
+    return data.tree
+      .filter((e) => e.type === 'blob' && e.path && e.sha)
+      .map((e) => ({ path: e.path ?? '', sha: e.sha ?? '' }));
+  }
+
+  /**
+   * Replace the branch history with a single commit holding the current tree, so blobs only old
+   * commits referenced become unreachable and GitHub can garbage-collect them ("Reclaim space").
+   * Refuses (409) if another writer moved the branch meanwhile.
+   */
+  async squashHistory(owner: string, repo: string, message: string, branch = 'main'): Promise<string> {
+    const head = await this.headCommit(owner, repo, branch);
+    const { data: commit } = await this.octokit.request('GET /repos/{owner}/{repo}/git/commits/{commit_sha}', {
+      owner,
+      repo,
+      commit_sha: head,
+    });
+    const { data: fresh } = await this.octokit.request('POST /repos/{owner}/{repo}/git/commits', {
+      owner,
+      repo,
+      message,
+      tree: commit.tree.sha,
+      parents: [],
+    });
+    if ((await this.headCommit(owner, repo, branch)) !== head)
+      throw new GitHubError(409, `${repo} changed during reclaim; try again`);
+    await this.octokit.request('PATCH /repos/{owner}/{repo}/git/refs/{ref}', {
+      owner,
+      repo,
+      ref: `heads/${branch}`,
+      sha: fresh.sha,
+      force: true,
+    });
+    return fresh.sha;
+  }
+
   /**
    * One commit built from the current head (SPEC §6.3). On a non-fast-forward (another writer won),
    * re-reads the head and calls `build` again, so callers can re-merge (manifest) or simply re-apply
