@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Navigate } from 'react-router';
 import { useApp } from '../store';
-import { Home } from './Home';
+import { Library } from './Library';
 import { SetupWizard } from './SetupWizard';
 import { ErrorView, Loading, NeedsInstall, NoAccess } from './Status';
 import { Unlock } from './Unlock';
@@ -47,7 +47,7 @@ export function AppShell() {
     case 'locked':
       return <Unlock />;
     case 'unlocked':
-      return <Home />;
+      return <Library />;
     case 'error':
       return <ErrorView />;
   }

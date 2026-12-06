@@ -1,10 +1,10 @@
 /**
  * First-run setup (SPEC §4.3). Order matters: keys are generated locally first, the user must save
- * and confirm the recovery key, and only then is anything written to GitHub.
+ * the recovery key (download or copy), and only then is anything written to GitHub.
  */
 import type { CreatedVault } from '@repovault/core';
 import { Check, Copy, Download, KeyRound, Loader2 } from 'lucide-react';
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Alert, Button, Card, Centered, inputClass } from '../components/ui';
 import { type Strength, checkStrength } from '../lib/strength';
 import { isValidPrefix } from '../lib/settings';
@@ -12,7 +12,7 @@ import { useApp } from '../store';
 import { workerKdf } from '../vault/kdf';
 import { NoAccessError } from '../vault/service';
 
-type Step = 'intro' | 'passphrase' | 'recovery' | 'confirm' | 'creating';
+type Step = 'intro' | 'passphrase' | 'recovery' | 'creating';
 
 const LABELS = ['Too weak', 'Too weak', 'Weak', 'Good', 'Strong'];
 
@@ -25,7 +25,7 @@ export function SetupWizard() {
       <Card>
         <p className="mb-1 text-xs font-medium uppercase tracking-wide text-zinc-500">
           Set up your vault · step{' '}
-          {['intro', 'passphrase', 'recovery', 'confirm', 'creating'].indexOf(step) + 1} of 5
+          {['intro', 'passphrase', 'recovery', 'creating'].indexOf(step) + 1} of 4
         </p>
         {step === 'intro' && <Intro onNext={() => setStep('passphrase')} />}
         {step === 'passphrase' && (
@@ -37,14 +37,7 @@ export function SetupWizard() {
           />
         )}
         {step === 'recovery' && created && (
-          <RecoveryStep recoveryKey={created.recoveryKey} onNext={() => setStep('confirm')} />
-        )}
-        {step === 'confirm' && created && (
-          <ConfirmStep
-            recoveryKey={created.recoveryKey}
-            onBack={() => setStep('recovery')}
-            onNext={() => setStep('creating')}
-          />
+          <RecoveryStep recoveryKey={created.recoveryKey} onNext={() => setStep('creating')} />
         )}
         {step === 'creating' && created && <CreatingStep created={created} />}
       </Card>
@@ -298,67 +291,7 @@ function RecoveryStep({ recoveryKey, onNext }: { recoveryKey: string; onNext: ()
       </div>
       <div className="mt-6 flex justify-end">
         <Button disabled={!saved} onClick={onNext}>
-          I've saved it
-        </Button>
-      </div>
-    </>
-  );
-}
-
-/** Pick 4 distinct character positions (ignoring dashes) for the retype check. */
-function pickPositions(len: number): number[] {
-  const out = new Set<number>();
-  const r = new Uint32Array(16);
-  crypto.getRandomValues(r);
-  for (const v of r) {
-    out.add(v % len);
-    if (out.size === 4) break;
-  }
-  return [...out].sort((a, b) => a - b);
-}
-
-function ConfirmStep({
-  recoveryKey,
-  onBack,
-  onNext,
-}: {
-  recoveryKey: string;
-  onBack: () => void;
-  onNext: () => void;
-}) {
-  const chars = useMemo(() => recoveryKey.replace(/-/g, ''), [recoveryKey]);
-  const positions = useMemo(() => pickPositions(chars.length), [chars]);
-  const [answers, setAnswers] = useState(['', '', '', '']);
-  const ok = positions.every((p, i) => answers[i]?.toUpperCase() === chars[p]);
-
-  return (
-    <>
-      <h1 className="text-2xl font-semibold text-zinc-900 dark:text-white">
-        Confirm your recovery key
-      </h1>
-      <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-        Type these characters from your saved key (counting from 1, ignoring dashes).
-      </p>
-      <div className="mt-5 grid grid-cols-4 gap-3">
-        {positions.map((p, i) => (
-          <label key={p} className="text-center text-sm text-zinc-700 dark:text-zinc-300">
-            #{p + 1}
-            <input
-              className={`${inputClass} mt-1 text-center font-mono uppercase`}
-              maxLength={1}
-              value={answers[i]}
-              onChange={(e) => setAnswers((a) => a.map((x, j) => (j === i ? e.target.value : x)))}
-              aria-label={`Character ${p + 1}`}
-            />
-          </label>
-        ))}
-      </div>
-      <div className="mt-6 flex justify-between">
-        <Button variant="ghost" onClick={onBack}>
-          Show key again
-        </Button>
-        <Button disabled={!ok} onClick={onNext}>
-          Create vault
+          I've saved it — create my vault
         </Button>
       </div>
     </>
