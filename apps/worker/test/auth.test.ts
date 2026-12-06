@@ -356,3 +356,17 @@ describe('pasted secrets with whitespace', () => {
     expect(loc.searchParams.get('redirect_uri')).toBe(`${env.APP_ORIGIN}/api/auth/callback`);
   });
 });
+
+describe('APP_ORIGIN with a trailing slash', () => {
+  it('is normalised (no "//api" redirect_uri)', async () => {
+    const worker = (await import('../src/index')).default;
+    const res = await worker.fetch(
+      new Request('http://x/api/auth/login'),
+      { ...env, APP_ORIGIN: `${env.APP_ORIGIN}/ ` } as never,
+      {} as never,
+    );
+    expect(new URL(res.headers.get('location')!).searchParams.get('redirect_uri')).toBe(
+      `${env.APP_ORIGIN}/api/auth/callback`,
+    );
+  });
+});

@@ -49,6 +49,8 @@ app.onError((err, c) => {
 export function trimEnv(env: Env): Env {
   const out = { ...env } as Record<string, unknown>;
   for (const [k, v] of Object.entries(out)) if (typeof v === 'string') out[k] = v.trim();
+  // An origin never ends in '/': "https://x.dev/" would yield "//api/..." redirects and fail Origin checks.
+  if (typeof out.APP_ORIGIN === 'string') out.APP_ORIGIN = out.APP_ORIGIN.replace(/\/+$/, '');
   return out as unknown as Env;
 }
 
