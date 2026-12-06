@@ -1,0 +1,13 @@
+{
+  "name": "@repovault/github",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Thin typed GitHub client: git-data commit helper, shard manager, rate budget.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  }
+}

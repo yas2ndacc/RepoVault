@@ -1,0 +1,12 @@
+[project]
+name = "repovault-decrypt"
+version = "0.0.0"
+description = "Offline reference decryptor for RepoVault vaults (implemented in Phase 6)."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

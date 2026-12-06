@@ -1,0 +1,13 @@
+{
+  "name": "@repovault/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure TS vault core: crypto, RVC1 codec, chunking, manifest + merge. No DOM.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  }
+}
