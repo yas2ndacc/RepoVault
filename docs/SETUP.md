@@ -234,7 +234,7 @@ _Only select repositories_, create a vault, and run the acceptance lists above.
 
 ### 6.6 Updating and rolling back
 
-- Update: `pnpm deploy` (or the Deploy workflow). Open tabs pick up the new version on their next
+- Update: `pnpm run deploy:prod` (or the Deploy workflow). Open tabs pick up the new version on their next
   load. The SW updates itself.
 - Roll back: `pnpm --filter @repovault/worker exec wrangler rollback`.
 - Vault data is never touched by a deploy: it lives in each user's GitHub repos.

@@ -415,7 +415,7 @@ picked), so onboarding says "pick any small repo if GitHub insists".
     restores it with both the passphrase and the recovery key.
 12. **Production:** `workers_dev: true`, `preview_urls: false` (the callback URL is fixed), cache
     headers (`sw.js` and `index.html` no-cache, `/assets/*` immutable), and HSTS. The Worker
-    fails closed with the _names_ of missing secrets on `/api/auth/*`. `pnpm deploy` runs local
+    fails closed with the _names_ of missing secrets on `/api/auth/*`. `pnpm run deploy:prod` runs local
     checks plus `wrangler deploy`. `.github/workflows/deploy.yml` is manual (`workflow_dispatch`),
     gated by the `production` environment, and ends with a smoke test.
 13. **Not done in v1:** Playwright e2e and axe/Lighthouse runs (no browser in this environment;
