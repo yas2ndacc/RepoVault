@@ -228,3 +228,31 @@ only "failure" was the over-strict refresh-lifetime assertion, which is now fixe
    Re-run the install flow with _Only select repositories_ before Phase 2 onboarding copy is written.
 6. **Least-privilege drift:** the dev app also had **Actions: write**. The spec doesn't need it,
    so remove it in the app's settings (Permissions → Actions → No access).
+
+---
+
+## ADR-010 — Phase 1 format details not fixed by the SPEC
+
+**Status:** Decided in Phase 1. Recorded in FORMAT.md, which is frozen after Phase 2.
+
+1. **Sticky tombstones.** SPEC §7 says "tombstones win if newer". We make a purged entry win over
+   _any_ live version. Reason: purging removes the chunks from the shard tree, so a stale device
+   that later toggles "favorite" would otherwise resurrect an entry pointing at missing data. It's
+   still a join, so the merge laws hold (fast-check, 500 runs each).
+2. **Wrap AAD** `rv/wrap/v1:<slot>` binds each wrapped DEK to its slot. **keyCheck** stores
+   `nonce || ct`, which tells a wrong secret apart from a tampered `vault.json`.
+3. **KDF bounds on read:** floor m=64 MiB, t=3 (SPEC). Ceiling m=1 GiB, t=64, p=4, so a hostile
+   `vault.json` can't freeze the tab. Calibration raises only `t` (memory stays at 64 MiB, which is
+   safe on phones), up to t=12.
+4. **Passphrase NFC normalization** for cross-OS consistency.
+5. **Recovery key** = base32 (A–Z, 2–7). It has no ambiguous `0/1/8/9`, and the look-alikes are
+   mapped on input.
+6. **Manifest objects** use gzip (not zstd), so they need no WASM and the Python stdlib can read
+   them. File chunks keep per-file algorithm agility (`transform.compression`).
+7. **Empty files** are one empty final chunk, so truncation detection always has a final chunk to
+   check.
+8. **Python cross-check:** the committed vectors were decoded by an independent script (Python
+   `cryptography` + `argon2-cffi`) written from FORMAT.md alone. Everything matched, which proves
+   the doc is complete ahead of the Phase 6 decryptor.
+9. **Dependencies:** `hash-wasm` 4.13.0 (Argon2id) and `fast-check` 4.10.3 (dev), pinned exactly.
+   Both releases were > 7 days old when added.
