@@ -12,6 +12,7 @@ import {
   Pencil,
   RotateCcw,
   Search,
+  Settings as SettingsIcon,
   Trash2,
   Upload,
   X,
@@ -19,6 +20,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Gallery, dateOf } from '../components/Gallery';
 import { Lightbox } from '../components/Lightbox';
+import { Settings } from './Settings';
 import { UploadPanel } from '../components/UploadPanel';
 import { Button, inputClass } from '../components/ui';
 import { useManifestVersion } from '../hooks';
@@ -27,7 +29,11 @@ import { type Library as Lib, useApp } from '../store';
 import * as lib from '../vault/library';
 
 type View =
-  { kind: 'all' } | { kind: 'favorites' } | { kind: 'trash' } | { kind: 'album'; id: string };
+  | { kind: 'all' }
+  | { kind: 'favorites' }
+  | { kind: 'trash' }
+  | { kind: 'settings' }
+  | { kind: 'album'; id: string };
 type KindFilter = 'all' | FileKind;
 
 const sameView = (a: View, b: View) =>
@@ -143,7 +149,9 @@ function LibraryView({ lib: L }: { lib: Lib }) {
         ? 'Favorites'
         : view.kind === 'trash'
           ? 'Trash'
-          : (currentAlbum?.name ?? 'Album');
+          : view.kind === 'settings'
+            ? 'Settings'
+            : (currentAlbum?.name ?? 'Album');
 
   return (
     <div
@@ -241,6 +249,13 @@ function LibraryView({ lib: L }: { lib: Lib }) {
               <span className="ml-auto text-xs text-zinc-500">{stats.trashCount}</span>
             ) : null}
           </NavItem>
+          <NavItem
+            active={view.kind === 'settings'}
+            onClick={() => changeView({ kind: 'settings' })}
+            icon={<SettingsIcon className="size-4" />}
+          >
+            Settings
+          </NavItem>
           <p className="mt-4 mb-1 px-2 text-xs font-semibold tracking-wide text-zinc-500 uppercase">
             Albums
           </p>
@@ -272,123 +287,140 @@ function LibraryView({ lib: L }: { lib: Lib }) {
         </nav>
 
         <main ref={scrollRef} className="relative min-w-0 flex-1 overflow-auto pb-28">
-          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50/90 px-4 py-2 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
-            {selected.size ? (
-              <SelectionBar
-                count={selected.size}
-                view={view}
-                albums={albums}
-                onClear={clear}
-                onFavorite={(v) => run(lib.setFavorite(ctx, ids, v))}
-                onTrash={() => {
-                  run(lib.moveToTrash(ctx, ids), `Moved ${ids.length} to trash`);
-                  clear();
-                }}
-                onRestore={() => {
-                  run(lib.restore(ctx, ids), `Restored ${ids.length}`);
-                  clear();
-                }}
-                onPurge={() => {
-                  run(lib.purge(ctx, ids), `Deleted ${ids.length} permanently`);
-                  clear();
-                }}
-                onAddToAlbum={(id) => run(lib.addToAlbum(ctx, ids, id), 'Added to album')}
-                onRemoveFromAlbum={() => {
-                  if (view.kind === 'album') run(lib.removeFromAlbum(ctx, ids, view.id));
-                  clear();
-                }}
-              />
-            ) : (
-              <>
-                {/* mobile view switcher */}
-                <select
-                  aria-label="View"
-                  className={`${inputClass} w-auto md:hidden`}
-                  value={view.kind === 'album' ? `album:${view.id}` : view.kind}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    changeView(
-                      v.startsWith('album:')
-                        ? { kind: 'album', id: v.slice(6) }
-                        : ({ kind: v } as View),
-                    );
-                  }}
-                >
-                  <option value="all">All files</option>
-                  <option value="favorites">Favorites</option>
-                  <option value="trash">Trash</option>
-                  {albums.map((a) => (
-                    <option key={a.id} value={`album:${a.id}`}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-                <h1 className="hidden text-base font-semibold text-zinc-900 md:block dark:text-white">
-                  {title}
-                </h1>
-                <span className="text-sm text-zinc-500">{entries.length.toLocaleString()}</span>
-                {currentAlbum && (
-                  <AlbumActions
-                    name={currentAlbum.name}
-                    onRename={(n) => run(lib.renameAlbum(ctx, currentAlbum.id, n))}
-                    onDelete={() => {
-                      run(lib.deleteAlbum(ctx, currentAlbum.id), 'Album deleted (files are kept)');
-                      changeView({ kind: 'all' });
+          {view.kind === 'settings' ? (
+            <>
+              <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-zinc-200 bg-zinc-50/90 px-4 py-2 backdrop-blur md:hidden dark:border-zinc-800 dark:bg-zinc-950/90">
+                <Button variant="ghost" onClick={() => changeView({ kind: 'all' })}>
+                  ← Back to files
+                </Button>
+              </div>
+              <Settings lib={L} />
+            </>
+          ) : (
+            <>
+              <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50/90 px-4 py-2 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
+                {selected.size ? (
+                  <SelectionBar
+                    count={selected.size}
+                    view={view}
+                    albums={albums}
+                    onClear={clear}
+                    onFavorite={(v) => run(lib.setFavorite(ctx, ids, v))}
+                    onTrash={() => {
+                      run(lib.moveToTrash(ctx, ids), `Moved ${ids.length} to trash`);
+                      clear();
+                    }}
+                    onRestore={() => {
+                      run(lib.restore(ctx, ids), `Restored ${ids.length}`);
+                      clear();
+                    }}
+                    onPurge={() => {
+                      run(lib.purge(ctx, ids), `Deleted ${ids.length} permanently`);
+                      clear();
+                    }}
+                    onAddToAlbum={(id) => run(lib.addToAlbum(ctx, ids, id), 'Added to album')}
+                    onRemoveFromAlbum={() => {
+                      if (view.kind === 'album') run(lib.removeFromAlbum(ctx, ids, view.id));
+                      clear();
                     }}
                   />
+                ) : (
+                  <>
+                    {/* mobile view switcher */}
+                    <select
+                      aria-label="View"
+                      className={`${inputClass} w-auto md:hidden`}
+                      value={view.kind === 'album' ? `album:${view.id}` : view.kind}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        changeView(
+                          v.startsWith('album:')
+                            ? { kind: 'album', id: v.slice(6) }
+                            : ({ kind: v } as View),
+                        );
+                      }}
+                    >
+                      <option value="all">All files</option>
+                      <option value="favorites">Favorites</option>
+                      <option value="trash">Trash</option>
+                      <option value="settings">Settings</option>
+                      {albums.map((a) => (
+                        <option key={a.id} value={`album:${a.id}`}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                    <h1 className="hidden text-base font-semibold text-zinc-900 md:block dark:text-white">
+                      {title}
+                    </h1>
+                    <span className="text-sm text-zinc-500">{entries.length.toLocaleString()}</span>
+                    {currentAlbum && (
+                      <AlbumActions
+                        name={currentAlbum.name}
+                        onRename={(n) => run(lib.renameAlbum(ctx, currentAlbum.id, n))}
+                        onDelete={() => {
+                          run(
+                            lib.deleteAlbum(ctx, currentAlbum.id),
+                            'Album deleted (files are kept)',
+                          );
+                          changeView({ kind: 'all' });
+                        }}
+                      />
+                    )}
+                    <div className="flex-1" />
+                    <input
+                      type="search"
+                      aria-label="Search file names"
+                      placeholder="Search"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      className={`${inputClass} w-32 sm:hidden`}
+                    />
+                    <select
+                      aria-label="Type"
+                      className={`${inputClass} w-auto`}
+                      value={kind}
+                      onChange={(e) => setKind(e.target.value as KindFilter)}
+                    >
+                      <option value="all">All types</option>
+                      <option value="image">Photos</option>
+                      <option value="video">Videos</option>
+                      <option value="audio">Audio</option>
+                      <option value="document">Documents</option>
+                      <option value="other">Other</option>
+                    </select>
+                    {view.kind === 'trash' && stats.trashCount > 0 && (
+                      <ConfirmButton
+                        label="Empty trash"
+                        confirm="Delete everything in the trash permanently?"
+                        onConfirm={() => run(lib.emptyTrash(ctx), 'Trash emptied')}
+                      />
+                    )}
+                  </>
                 )}
-                <div className="flex-1" />
-                <input
-                  type="search"
-                  aria-label="Search file names"
-                  placeholder="Search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  className={`${inputClass} w-32 sm:hidden`}
+              </div>
+              {view.kind === 'trash' && (
+                <p className="px-4 pt-3 text-xs text-zinc-500">
+                  Items in the trash are deleted permanently after {lib.TRASH_DAYS} days.
+                </p>
+              )}
+              {entries.length ? (
+                <Gallery
+                  entries={entries}
+                  reader={L.reader}
+                  scrollRef={scrollRef}
+                  selected={selected}
+                  onOpen={(e) => setOpenId(e.id)}
+                  onToggle={toggle}
                 />
-                <select
-                  aria-label="Type"
-                  className={`${inputClass} w-auto`}
-                  value={kind}
-                  onChange={(e) => setKind(e.target.value as KindFilter)}
-                >
-                  <option value="all">All types</option>
-                  <option value="image">Photos</option>
-                  <option value="video">Videos</option>
-                  <option value="audio">Audio</option>
-                  <option value="document">Documents</option>
-                  <option value="other">Other</option>
-                </select>
-                {view.kind === 'trash' && stats.trashCount > 0 && (
-                  <ConfirmButton
-                    label="Empty trash"
-                    confirm="Delete everything in the trash permanently?"
-                    onConfirm={() => run(lib.emptyTrash(ctx), 'Trash emptied')}
-                  />
-                )}
-              </>
-            )}
-          </div>
-          {view.kind === 'trash' && (
-            <p className="px-4 pt-3 text-xs text-zinc-500">
-              Items in the trash are deleted permanently after {lib.TRASH_DAYS} days.
-            </p>
-          )}
-          {entries.length ? (
-            <Gallery
-              entries={entries}
-              reader={L.reader}
-              scrollRef={scrollRef}
-              selected={selected}
-              onOpen={(e) => setOpenId(e.id)}
-              onToggle={toggle}
-            />
-          ) : (
-            <Empty
-              view={view}
-              filtered={!!query || kind !== 'all'}
-              onUpload={() => fileInput.current?.click()}
-            />
+              ) : (
+                <Empty
+                  view={view}
+                  filtered={!!query || kind !== 'all'}
+                  onUpload={() => fileInput.current?.click()}
+                />
+              )}
+            </>
           )}
         </main>
       </div>
@@ -398,6 +430,7 @@ function LibraryView({ lib: L }: { lib: Lib }) {
           key={open.id}
           entry={open}
           reader={L.reader}
+          streams={L.streams}
           onClose={() => setOpenId(null)}
           onPrev={prevId ? () => setOpenId(prevId) : null}
           onNext={nextId ? () => setOpenId(nextId) : null}

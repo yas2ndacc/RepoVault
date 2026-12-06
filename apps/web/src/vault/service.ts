@@ -129,6 +129,25 @@ export async function setupVault(
   return root;
 }
 
+/**
+ * Write a re-keyed vault.json (new passphrase or recovery key). Refuses if the repo holds a
+ * different vault (keyCheck differs), so a stale tab can't clobber another vault.
+ */
+export async function saveVaultJson(
+  gh: GitHubClient,
+  loc: VaultLocation,
+  vault: VaultJson,
+): Promise<void> {
+  const index = repoNames(loc.prefix).index;
+  await gh.commitTree(loc.owner, index, async (ctx) => {
+    const current = await ctx.read('vault.json');
+    if (!current || parseVaultJson(fromUtf8(current)).keyCheck !== vault.keyCheck)
+      throw new Error('vault.json on GitHub belongs to a different vault');
+    const sha = await gh.createBlob(loc.owner, index, utf8(`${JSON.stringify(vault, null, 2)}\n`));
+    return { changes: [{ path: 'vault.json', sha }], message: 'rv: update key wrapping' };
+  });
+}
+
 /** Shard rollover: create data repo `n` (idempotent) with its README. */
 export async function createDataShard(
   gh: GitHubClient,

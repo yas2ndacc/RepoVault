@@ -10,42 +10,58 @@ import {
   type UnlockedVault,
   type VaultJson,
   WrongKeyError,
+  changePassphrase,
   createVault,
+  regenerateRecoveryKey,
   unlockVault,
 } from '@repovault/core';
+
+/** Re-wrap the vault key: new passphrase, or a fresh recovery key (returned once, to show). */
+export type Rekey = { kind: 'passphrase'; newPassphrase: string } | { kind: 'recovery' };
+export type RekeyResult = { vault: VaultJson; recoveryKey?: string };
 
 export interface KdfRunner {
   create(passphrase: string): Promise<CreatedVault>;
   unlock(vault: VaultJson, secret: Secret): Promise<UnlockedVault>;
+  rekey(vault: VaultJson, current: Secret, change: Rekey): Promise<RekeyResult>;
 }
 
 export const inlineKdf: KdfRunner = {
   create: (passphrase) => createVault({ passphrase }),
   unlock: (vault, secret) => unlockVault(vault, secret),
+  rekey: async (vault, current, change) =>
+    change.kind === 'passphrase'
+      ? { vault: await changePassphrase(vault, current, change.newPassphrase) }
+      : regenerateRecoveryKey(vault, current),
 };
 
 export type KdfRequest =
   | { id: number; op: 'create'; passphrase: string }
-  | { id: number; op: 'unlock'; vault: VaultJson; secret: Secret };
+  | { id: number; op: 'unlock'; vault: VaultJson; secret: Secret }
+  | { id: number; op: 'rekey'; vault: VaultJson; secret: Secret; change: Rekey };
 export type KdfResponse =
-  | { id: number; ok: true; result: CreatedVault | UnlockedVault }
+  | { id: number; ok: true; result: CreatedVault | UnlockedVault | RekeyResult }
   | { id: number; ok: false; code: string; message: string };
 
 /** Browser implementation: one worker per call, terminated afterwards (frees the 64 MiB). */
 export const workerKdf: KdfRunner = {
   create: (passphrase) => runInWorker({ op: 'create', passphrase }) as Promise<CreatedVault>,
   unlock: (vault, secret) => runInWorker({ op: 'unlock', vault, secret }) as Promise<UnlockedVault>,
+  rekey: (vault, secret, change) =>
+    runInWorker({ op: 'rekey', vault, secret, change }) as Promise<RekeyResult>,
 };
 
 let nextId = 1;
 
 type KdfOp =
-  { op: 'create'; passphrase: string } | { op: 'unlock'; vault: VaultJson; secret: Secret };
+  | { op: 'create'; passphrase: string }
+  | { op: 'unlock'; vault: VaultJson; secret: Secret }
+  | { op: 'rekey'; vault: VaultJson; secret: Secret; change: Rekey };
 
-function runInWorker(req: KdfOp): Promise<CreatedVault | UnlockedVault> {
+function runInWorker(req: KdfOp): Promise<CreatedVault | UnlockedVault | RekeyResult> {
   const worker = new Worker(new URL('./kdf.worker.ts', import.meta.url), { type: 'module' });
   const id = nextId++;
-  return new Promise<CreatedVault | UnlockedVault>((resolve, reject) => {
+  return new Promise<CreatedVault | UnlockedVault | RekeyResult>((resolve, reject) => {
     worker.onmessage = (e: MessageEvent<KdfResponse>) => {
       if (e.data.id !== id) return;
       worker.terminate();

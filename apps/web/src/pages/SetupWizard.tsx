@@ -8,6 +8,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { Alert, Button, Card, Centered, inputClass } from '../components/ui';
 import { type Strength, checkStrength } from '../lib/strength';
 import { isValidPrefix } from '../lib/settings';
+import { downloadRecoveryKey } from '../lib/recovery';
 import { useApp } from '../store';
 import { workerKdf } from '../vault/kdf';
 import { NoAccessError } from '../vault/service';
@@ -234,24 +235,7 @@ function RecoveryStep({ recoveryKey, onNext }: { recoveryKey: string; onNext: ()
   const [copied, setCopied] = useState(false);
 
   function download() {
-    const text = [
-      'RepoVault recovery key',
-      '',
-      recoveryKey,
-      '',
-      `GitHub account: ${login}`,
-      `Created: ${new Date().toISOString()}`,
-      '',
-      'This key can unlock your vault if you forget your passphrase.',
-      'Keep it somewhere safe and offline. Anyone with this key and access to your GitHub repos can read your files.',
-    ].join('\n');
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-    const a = Object.assign(document.createElement('a'), {
-      href: url,
-      download: 'repovault-recovery-key.txt',
-    });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadRecoveryKey(recoveryKey, login);
     setSaved(true);
   }
 

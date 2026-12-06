@@ -131,3 +131,25 @@ function testDeps(session: Session, gh: GitHubClient): Deps {
     events: { budgetWait: () => {} },
   };
 }
+
+describe('rekey', () => {
+  it('changes the passphrase and replaces the recovery key; old secrets stop working', async () => {
+    const { store, gh } = setup();
+    await store.getState().init();
+    const created = await testKdf.create(PASS);
+    await store.getState().completeSetup(created);
+    await store.getState().rekey({ kind: 'passphrase', value: PASS }, { kind: 'passphrase', newPassphrase: 'a brand new passphrase 42' });
+    const fresh = createAppStore(testDeps(new Session((async () => new Response(JSON.stringify({ access_token: 'ghu_test', expires_at: Date.now() + 3_600_000, login: 'octo', avatar_url: '' }))) as typeof fetch), fakeClientFrom(gh)));
+    await fresh.getState().init();
+    await expect(fresh.getState().unlock({ kind: 'passphrase', value: PASS })).rejects.toBeInstanceOf(WrongKeyError);
+    await fresh.getState().unlock({ kind: 'passphrase', value: 'a brand new passphrase 42' });
+    expect(fresh.getState().phase).toBe('unlocked');
+    const key = await store.getState().rekey({ kind: 'passphrase', value: 'a brand new passphrase 42' }, { kind: 'recovery' });
+    expect(key).toMatch(/^[A-Z2-7]{4}([- ][A-Z2-7]{4}){12}$/);
+    const again = createAppStore(testDeps(new Session((async () => new Response(JSON.stringify({ access_token: 'ghu_test', expires_at: Date.now() + 3_600_000, login: 'octo', avatar_url: '' }))) as typeof fetch), fakeClientFrom(gh)));
+    await again.getState().init();
+    await expect(again.getState().unlock({ kind: 'recovery', value: created.recoveryKey })).rejects.toBeInstanceOf(WrongKeyError);
+    await again.getState().unlock({ kind: 'recovery', value: key! });
+    expect(again.getState().phase).toBe('unlocked');
+  });
+});

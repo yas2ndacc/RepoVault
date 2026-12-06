@@ -16,10 +16,16 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { formatBytes } from '../lib/format';
 import type { VaultReader } from '../vault/reader';
+import type { StreamServer } from '../vault/streams';
 import { KindIcon } from './Thumb';
 
-export async function download(reader: VaultReader, e: FileEntry): Promise<void> {
-  const url = await reader.originalUrl(e);
+/** Stream through the Service Worker (flat memory, any size); fall back to an in-memory blob. */
+export async function download(
+  reader: VaultReader,
+  e: FileEntry,
+  streams?: StreamServer,
+): Promise<void> {
+  const url = streams?.url(e, true) ?? (await reader.originalUrl(e));
   const a = document.createElement('a');
   a.href = url;
   a.download = e.name;
@@ -29,6 +35,7 @@ export async function download(reader: VaultReader, e: FileEntry): Promise<void>
 export function Lightbox({
   entry: e,
   reader,
+  streams,
   onClose,
   onPrev,
   onNext,
@@ -37,6 +44,7 @@ export function Lightbox({
 }: {
   entry: FileEntry;
   reader: VaultReader;
+  streams: StreamServer;
   onClose: () => void;
   onPrev: (() => void) | null;
   onNext: (() => void) | null;
@@ -70,6 +78,10 @@ export function Lightbox({
 
   const loadOriginal = useCallback(async () => {
     if (full || progress !== null) return;
+    if (e.kind === 'video' || e.kind === 'audio') {
+      const streamed = streams.url(e);
+      if (streamed) return setFull(streamed); // seekable stream, decrypted chunk by chunk
+    }
     setProgress(0);
     try {
       const u = await reader.originalUrl(e, (d, t) => setProgress(t ? d / t : 1));
@@ -79,7 +91,7 @@ export function Lightbox({
     } finally {
       setProgress(null);
     }
-  }, [e, reader, full, progress]);
+  }, [e, reader, streams, full, progress]);
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -120,7 +132,7 @@ export function Lightbox({
         </IconBtn>
         <IconBtn
           label="Download original"
-          onClick={() => void download(reader, e).catch(() => setError('Download failed'))}
+          onClick={() => void download(reader, e, streams).catch(() => setError('Download failed'))}
         >
           <Download className="size-5" />
         </IconBtn>
@@ -187,7 +199,7 @@ export function Lightbox({
               <button
                 type="button"
                 className="rounded-lg bg-white/10 px-4 py-2 text-sm text-white hover:bg-white/20"
-                onClick={() => void download(reader, e)}
+                onClick={() => void download(reader, e, streams)}
               >
                 Download to open
               </button>

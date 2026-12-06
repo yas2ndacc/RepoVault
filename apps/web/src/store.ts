@@ -8,15 +8,17 @@ import { create } from 'zustand';
 import { Session, SignedOutError } from './lib/session';
 import { type Settings, loadSettings, saveSettings } from './lib/settings';
 import { type BlobCache, IdbStore, type JobStore } from './vault/cache';
-import { type KdfRunner, workerKdf } from './vault/kdf';
+import { type KdfRunner, type Rekey, workerKdf } from './vault/kdf';
 import { type LibraryCtx, purgeExpired } from './vault/library';
 import { ManifestStore } from './vault/manifest-store';
 import { VaultReader } from './vault/reader';
+import { StreamServer } from './vault/streams';
 import {
   AlreadySetUpError,
   NoAccessError,
   createDataShard,
   detectVault,
+  saveVaultJson,
   setupVault,
 } from './vault/service';
 import { type ChunkEncryptor, type MediaProcessor, Uploader } from './vault/uploader';
@@ -38,6 +40,7 @@ export type Library = {
   unlocked: UnlockedVault;
   manifest: ManifestStore;
   reader: VaultReader;
+  streams: StreamServer;
   uploader: Uploader;
   /** For library actions (favorite, trash, albums…). */
   ctx: LibraryCtx;
@@ -62,6 +65,8 @@ export type AppState = {
   logout(): Promise<void>;
   touch(): void;
   setSettings(s: Settings): void;
+  /** Change the passphrase or replace the recovery key. Returns a new recovery key to show once. */
+  rekey(current: Secret, change: Rekey): Promise<string | undefined>;
 };
 
 type Storage = BlobCache & JobStore;
@@ -104,6 +109,7 @@ async function openLibrary(
   const storage = deps.storage(`${owner}-${prefix}`);
   const manifest = await ManifestStore.load(deps.gh, { owner, prefix }, unlocked, storage);
   const reader = new VaultReader(deps.gh, owner, unlocked, storage);
+  const streams = new StreamServer(reader);
   let pool: Awaited<ReturnType<Deps['workers']>> | null = null;
   const workers = async () => (pool ??= await deps.workers());
   const uploader = new Uploader({
@@ -127,9 +133,11 @@ async function openLibrary(
     ctx,
     manifest,
     reader,
+    streams,
     uploader,
     dispose() {
       uploader.cancelAll();
+      streams.dispose();
       reader.dispose();
       pool?.terminate?.();
     },
@@ -223,6 +231,15 @@ export function createAppStore(deps: Deps = defaultDeps()) {
 
       touch() {
         set({ lastActivity: Date.now() });
+      },
+
+      async rekey(current, change) {
+        const vault = get().vault;
+        if (!vault) throw new Error('no vault loaded');
+        const r = await deps.kdf.rekey(vault, current, change);
+        await saveVaultJson(deps.gh, loc(), r.vault);
+        set({ vault: r.vault });
+        return r.recoveryKey;
       },
 
       setSettings(s) {

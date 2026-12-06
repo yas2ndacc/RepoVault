@@ -1,4 +1,4 @@
-import { type CreatedVault, KDF_MIN, createVault } from '@repovault/core';
+import { type CreatedVault, KDF_MIN, changePassphrase, createVault } from '@repovault/core';
 import { GitHubClient, RateBudget } from '@repovault/github';
 import { FakeGitHub } from '@repovault/github/testing';
 import type { KdfRunner } from '../src/vault/kdf';
@@ -25,7 +25,18 @@ export function quickCreate(passphrase = PASS): Promise<CreatedVault> {
   });
 }
 
-export const testKdf: KdfRunner = { create: quickCreate, unlock: inlineKdf.unlock };
+export const testKdf: KdfRunner = {
+  create: quickCreate,
+  unlock: inlineKdf.unlock,
+  rekey: async (vault, current, change) =>
+    change.kind === 'passphrase'
+      ? {
+          vault: await changePassphrase(vault, current, change.newPassphrase, {
+            kdf: { alg: 'argon2id', ...KDF_MIN, salt: crypto.getRandomValues(new Uint8Array(16)) },
+          }),
+        }
+      : inlineKdf.rekey(vault, current, change),
+};
 
 import type { FileEntry } from '@repovault/core';
 import { MemoryBlobCache } from '../src/vault/cache';

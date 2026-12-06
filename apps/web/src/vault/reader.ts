@@ -4,6 +4,7 @@
  * LRU and revoked on eviction and on lock.
  */
 import {
+  type Codec,
   type FileEntry,
   type UnlockedVault,
   concat,
@@ -26,6 +27,8 @@ function sniffImageType(b: Uint8Array): string {
 export class VaultReader {
   private blobs = new Map<string, Promise<Uint8Array>>();
   private urls = new Map<string, string>();
+  /** Decompressors for stored chunks (zstd is added lazily once loaded). */
+  codecs: Codec[] = [gzipCodec];
 
   constructor(
     private readonly gh: GitHubClient,
@@ -47,7 +50,7 @@ export class VaultReader {
       })();
       p.catch(() => this.blobs.delete(sha));
       this.blobs.set(sha, p);
-      if (this.blobs.size > 64) this.blobs.delete(this.blobs.keys().next().value as string);
+      if (this.blobs.size > 12) this.blobs.delete(this.blobs.keys().next().value as string);
     }
     return p;
   }
@@ -81,6 +84,26 @@ export class VaultReader {
     );
   }
 
+  /** One decrypted chunk (for streaming). Verified like every read: tampering throws. */
+  async chunk(e: FileEntry, index: number): Promise<Uint8Array> {
+    const c = e.chunks.find((x) => x.i === index);
+    if (!c) throw new Error(`chunk ${index} missing`);
+    const enc = await this.object(c.shard, c.blobSha);
+    return decryptChunk(enc, c.i, {
+      key: await fileKey(this.unlocked.dek, e.id),
+      fileId: e.id,
+      total: e.chunks.length,
+      compression: e.transform.compression,
+      codecs: this.codecs,
+    });
+  }
+
+  /** Warm the encrypted cache for a chunk (streaming read-ahead). */
+  async prefetch(e: FileEntry, index: number): Promise<void> {
+    const c = e.chunks.find((x) => x.i === index);
+    if (c) await this.object(c.shard, c.blobSha).catch(() => undefined);
+  }
+
   /** The whole original, decrypted (fine for photos and moderate files; Phase 4 streams video). */
   async original(e: FileEntry, onProgress?: (done: number, total: number) => void): Promise<Blob> {
     const key = await fileKey(this.unlocked.dek, e.id);
@@ -97,7 +120,7 @@ export class VaultReader {
           fileId: e.id,
           total: e.chunks.length,
           compression: e.transform.compression,
-          codecs: [gzipCodec],
+          codecs: this.codecs,
         });
         done += c.plainSize;
         onProgress?.(done, e.size);
