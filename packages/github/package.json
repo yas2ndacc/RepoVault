@@ -5,9 +5,16 @@
   "type": "module",
   "description": "Thin typed GitHub client: git-data commit helper, shard manager, rate budget.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./testing/fake-github.ts"
   },
   "scripts": {
     "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@octokit/core": "7.0.8",
+    "@octokit/plugin-retry": "8.1.1",
+    "@octokit/plugin-throttling": "11.0.5",
+    "@repovault/core": "workspace:*"
   }
 }
