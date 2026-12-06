@@ -8,7 +8,7 @@ check), **Pending spike** (needs the §4.1 spike with a real GitHub App, see `do
 
 ## ADR-001 — GitHub App with the "Repository creation" permission
 
-**Status:** Verified in docs · **Pending spike** for the install-time behaviour.
+**Status:** Verified (docs + spike, ADR-009) · zero-repo "select repositories" install still untested.
 
 **Context.** SPEC §4.1 wants a GitHub App that can create the user's private vault repos without
 the broad `Administration` permission, and that automatically gets access to the repos it creates.
@@ -45,7 +45,7 @@ SETUP/onboarding must tell users to pick "All repositories" or one throwaway rep
 
 ## ADR-002 — PKCE: use S256 on the authorize flow
 
-**Status:** Verified in docs · **Pending spike** (live acceptance).
+**Status:** Verified (docs + spike, ADR-009).
 
 **Findings.** GitHub supports PKCE for GitHub App user authorization (recommended, not required)
 ([changelog 2025-07-14](https://github.blog/changelog/2025-07-14-pkce-support-for-oauth-and-github-app-authentication/)).
@@ -71,7 +71,7 @@ install flow, so we know if this ever becomes unnecessary.
 
 ## ADR-003 — Token revocation endpoint
 
-**Status:** Verified in docs · exercised by the spike.
+**Status:** Verified (docs + spike, ADR-009).
 
 `DELETE /applications/{client_id}/token`, body `{ "access_token": "…" }`, **Basic auth**
 `client_id:client_secret` (no Bearer header). Returns 204. It applies to "a GitHub application
@@ -182,3 +182,49 @@ Node ≥ 22.12 (`.nvmrc`), pnpm 10 workspaces, TypeScript 6 `strict` plus
 `noUncheckedIndexedAccess`/`exactOptionalPropertyTypes`, ESLint `typescript-eslint` strict,
 Prettier, Vitest projects. pnpm only runs install scripts for allow-listed packages
 (`esbuild`, `workerd`). That reduces supply-chain exposure.
+
+---
+
+## ADR-009 — Phase 0 spike results (2026-12-06)
+
+**Status:** Verified live. Both flows ran against a dev GitHub App on a test account.
+Raw reports are in `scripts/spikes/out/` (gitignored). 19/20 checks passed in each run. The
+only "failure" was the over-strict refresh-lifetime assertion, which is now fixed.
+
+| Check                                                               | Install flow                                                | Authorize flow (PKCE)     |
+| ------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------- |
+| `state` round-trips                                                 | ✅ (with `code`, `installation_id`, `setup_action=install`) | ✅ (with `code`, `iss`)   |
+| Code exchange, `ghu_` bearer token, `expires_in=28800`              | ✅                                                          | ✅ (with `code_verifier`) |
+| `refresh_token_expires_in`                                          | **15724800 (182 d)**, docs say 15897600                     | same                      |
+| `POST /user/repos` private + `auto_init` with the user token        | ✅ 201                                                      | ✅ 201                    |
+| blobs → trees → commits → ref `force:false` with the same token     | ✅                                                          | ✅                        |
+| Non-fast-forward ref update                                         | 422 ✅                                                      | 422 ✅                    |
+| Raw blob GET (`vnd.github.raw+json`) on a private repo              | exact bytes ✅                                              | ✅                        |
+| Created repo appears in the installation's repo list                | ✅                                                          | ✅                        |
+| Refresh grant issues a new refresh token; reusing the old one fails | ✅ `bad_refresh_token`                                      | ✅                        |
+| Old **access** token after a refresh                                | **401**                                                     | **401**                   |
+| `DELETE /applications/{client_id}/token` → revoked token is 401     | ✅ 204 → 401                                                | ✅                        |
+
+**Decisions / consequences**
+
+1. **GitHub App is confirmed as the primary auth.** The OAuth-App fallback isn't needed. Keep the
+   `AuthProvider` interface anyway.
+2. **`state` survives the install redirect.** ADR-002's restart-on-missing-state stays as a
+   defensive path. The normal install callback can be accepted directly once `state` matches.
+   PKCE is only sent on `/login/oauth/authorize`. The install URL has no PKCE parameters, so an
+   install-originated code is exchanged without a verifier, bound only by `state`.
+3. **Don't hardcode token lifetimes.** Store `expires_at`/`refresh_expires_at` from the returned
+   `expires_in`/`refresh_token_expires_in`.
+4. **A refresh invalidates the previous access token immediately, and refresh tokens are
+   single-use.** Phase 2 must therefore:
+   - serialize refresh in the SPA (one in-flight `/api/auth/token` per tab, with a `BroadcastChannel`
+     / Web Locks `navigator.locks` lock across tabs);
+   - on `bad_refresh_token` at the Worker, answer `409 retry`. The browser retries once with
+     whatever cookie it holds now (another tab may have rotated it). Only after that, treat the
+     session as expired;
+   - on any GitHub 401, fetch a fresh token once before failing the request.
+5. **Still open (doesn't block Phase 1):** the test install used **"All repositories"**
+   (`repository_selection: all`), so the zero-repo "Only select repositories" path is unverified.
+   Re-run the install flow with _Only select repositories_ before Phase 2 onboarding copy is written.
+6. **Least-privilege drift:** the dev app also had **Actions: write**. The spec doesn't need it,
+   so remove it in the app's settings (Permissions → Actions → No access).

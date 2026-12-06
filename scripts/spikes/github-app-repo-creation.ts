@@ -230,8 +230,9 @@ async function main(): Promise<void> {
   facts.refreshTokenExpiresIn = tok.refresh_token_expires_in;
   record('expiring user token (8h)', tok.expires_in === 28800, `expires_in=${tok.expires_in}`);
   record(
-    'refresh token (6 months)',
-    tok.refresh_token_expires_in === 15897600,
+    // Docs say 15897600 (184 d); observed 15724800 (182 d) on 2026-12-06. Accept ~6 months.
+    'refresh token (~6 months)',
+    (tok.refresh_token_expires_in ?? 0) >= 175 * 86400,
     `refresh_token_expires_in=${tok.refresh_token_expires_in}`,
   );
 
