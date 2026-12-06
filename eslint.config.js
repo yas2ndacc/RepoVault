@@ -36,8 +36,11 @@ export default tseslint.config(
   },
   {
     // Tests index into fixtures they just built; `!` is clearer there than defensive branches.
-    files: ['**/test/**/*.ts'],
-    rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
+    files: ['**/test/**/*.ts', '**/testing/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-non-null-assertion': 'off',
+      '@typescript-eslint/no-dynamic-delete': 'off',
+    },
   },
   {
     files: ['scripts/**/*.ts', '**/*.config.{js,ts}', 'eslint.config.js'],

@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @repovault/web --filter @repovault/worker run dev",
-    "build": "pnpm --filter @repovault/web run build && pnpm --filter @repovault/worker run build",
+    "build": "pnpm --filter @repovault/web run build && pnpm --filter @repovault/worker run build && tsx scripts/check-bundle.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
