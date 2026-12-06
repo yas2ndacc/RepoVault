@@ -57,12 +57,19 @@ function loadDevVars(): Record<string, string> {
   return vars;
 }
 
+// `pnpm run x -- --flag` forwards the literal `--`; drop it so parseArgs sees only options.
+const argv = process.argv.slice(2).filter((a, i) => !(i === 0 && a === '--'));
 const { values: args } = parseArgs({
+  args: argv,
   options: {
     flow: { type: 'string', default: 'install' },
     'app-slug': { type: 'string' },
   },
 });
+// Accept a bare slug or any GitHub App URL (…/apps/<slug> or …/settings/apps/<slug>).
+if (args['app-slug']) {
+  args['app-slug'] = args['app-slug'].replace(/\/+$/, '').split('/').pop() ?? '';
+}
 
 const devVars = loadDevVars();
 const CLIENT_ID = process.env.GITHUB_CLIENT_ID ?? devVars.GITHUB_CLIENT_ID;
