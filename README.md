@@ -46,6 +46,8 @@ private repos. GitHub only ever stores ciphertext.
 Sharing via X25519 key wrapping, optional video transcoding, lossless JPEG→JXL, and a native
 share-target for mobile uploads.
 
+> New here? Read the **[learning guide](docs/GUIDE.md)**: stack, architecture, flows and every algorithm explained.
+
 ## Architecture
 
 ```mermaid
@@ -64,15 +66,15 @@ api.github.com.
 
 ## Repository layout
 
-| Path               | What                                                                                                              |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `apps/web`         | React 19 + Vite SPA                                                                                               |
-| `apps/worker`      | Hono auth BFF on Cloudflare Workers + static assets                                                               |
-| `packages/core`    | Pure TS crypto, `RVC1` codec, chunking, manifest + merge                                                          |
-| `packages/github`  | Typed GitHub client, git-data commit helper, rate budget                                                          |
-| `tools/decrypt-py` | Offline decryptor: `python decrypt.py --vault <index clone> --data <data clones…> --out <dir>`                    |
-| `scripts/spikes`   | Phase 0 GitHub App spike                                                                                          |
-| `docs/`            | [DECISIONS](docs/DECISIONS.md) · [FORMAT](docs/FORMAT.md) · [SECURITY](docs/SECURITY.md) · [SETUP](docs/SETUP.md) |
+| Path               | What                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web`         | React 19 + Vite SPA                                                                                                                        |
+| `apps/worker`      | Hono auth BFF on Cloudflare Workers + static assets                                                                                        |
+| `packages/core`    | Pure TS crypto, `RVC1` codec, chunking, manifest + merge                                                                                   |
+| `packages/github`  | Typed GitHub client, git-data commit helper, rate budget                                                                                   |
+| `tools/decrypt-py` | Offline decryptor: `python decrypt.py --vault <index clone> --data <data clones…> --out <dir>`                                             |
+| `scripts/spikes`   | Phase 0 GitHub App spike                                                                                                                   |
+| `docs/`            | [DECISIONS](docs/DECISIONS.md) · [FORMAT](docs/FORMAT.md) · [SECURITY](docs/SECURITY.md) · [SETUP](docs/SETUP.md) · [GUIDE](docs/GUIDE.md) |
 
 ## Quick start
 
